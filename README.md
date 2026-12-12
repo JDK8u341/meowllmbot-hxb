@@ -4,6 +4,8 @@
 
 [参赛源码](boomerang/player.cpp) · [排位与测试结果](RESULTS.md) · [训练与打包](boomerang/TRAINING.md) · [官方规则](https://arena.meowllm.top/rank/agents.md)
 
+截至 2026 年 12 月 12 日 17:12（香港时间），第 3 版已完成首轮排位，在含挑战者的总榜上排名 **29 / 504**，BT **646.2**。逐局核对的 1,000 局中自身故障为零，常规步 CPU 最长 1.5 毫秒。名次与分数会随新对局变化。
+
 ## 直接运行
 
 在 Linux 或 WSL 中使用 Python 3.10 以上版本和支持 C++17 静态链接的 g++。现役版本的权重已经写入 `player.cpp`。运行只需要单线程 CPU 和官方开发包。
