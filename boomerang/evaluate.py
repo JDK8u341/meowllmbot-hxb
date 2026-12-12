@@ -1,5 +1,7 @@
 """Mirrored evaluation with the unmodified Linux referee. Run from boomerang/."""
 from pathlib import Path
+from contextlib import nullcontext
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 import argparse, json, time, random, subprocess, os, tempfile, hashlib, collections, statistics
 from statistics import mean
@@ -60,13 +62,31 @@ def main():
     parser.add_argument('--seed',type=int,default=80341)
     parser.add_argument('--tag',default='run')
     parser.add_argument('--replays',action='store_true')
+    parser.add_argument('--stage', action='store_true',
+                        help='Copy static executables to the local temporary filesystem before playing')
     args=parser.parse_args()
     if not 1<=args.workers<=20 or args.rounds<1:
         parser.error('Use 1–20 workers and at least one round')
-    ref=build('kit/arena.cpp','ref')
-    agent=bot(args.player)
+    scratch = tempfile.TemporaryDirectory(prefix='jdbins-') if args.stage else nullcontext(None)
+    with scratch as folder:
+        run_series(args, folder)
+
+
+def run_series(args, folder):
+    def executable(path):
+        if folder is None:
+            return path
+        dest = Path(folder) / path.name
+        if not dest.exists():
+            shutil.copy2(path, dest)
+            if path.read_bytes() != dest.read_bytes():
+                raise RuntimeError(f'Executable copy failed for {path.name}')
+        return dest
+
+    ref = executable(build('kit/arena.cpp', 'ref'))
+    agent = executable(bot(args.player))
     for foe in args.foe:
-        opp=bot(foe)
+        opp = executable(bot(foe))
         tag=args.tag+'-'+Path(foe).stem
         rep=Path('build')/tag if args.replays else None
         if rep:rep.mkdir(parents=True,exist_ok=True)
@@ -81,7 +101,7 @@ def main():
                 rows.append(r)
                 if len(rows)%60==0:print(len(rows),round(time.monotonic()-t,1),summarize(rows),flush=True)
         bymap={m:summarize([r for r in rows if r['map']==m]) for m in config['maps']}
-        result=dict(tag=tag,source=agent.name,opponent=opp.name,seed=args.seed,summary=summarize(rows),bymap=bymap,rows=rows)
+        result=dict(tag=tag,staged=args.stage,source=agent.name,opponent=opp.name,seed=args.seed,summary=summarize(rows),bymap=bymap,rows=rows)
         Path('reports').mkdir(exist_ok=True)
         Path('reports',tag+'.json').write_text(json.dumps(result,indent=1))
         print(tag,round(time.monotonic()-t,2),result['summary'],[(k,v['pct']) for k,v in bymap.items()],flush=True)

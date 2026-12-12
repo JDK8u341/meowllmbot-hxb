@@ -15,6 +15,8 @@
 | 16:26 | v2 | 992 | 488 / 11 / 493 | 496.7 | 77 / 502 |
 | 16:29 | v3 | 96 | 72 / 0 / 24 | 565.9 | 52 / 502 |
 | 16:34 | v3 | 200 | 124 / 0 / 76 | 561.2 | 50 / 503 |
+| 16:46 | v3 | 360 | 224 / 0 / 136 | 628.4 | 30 / 503 |
+| 16:53 | v3 | 512 | 296 / 0 / 216 | 625.5 | 33 / 503 |
 
 v1 被替换时共打了 272 局，存档分数为 329.1。v2 的版本号为 `v_8bf5b767224a`，参赛源文件与 [5b91c15 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/5b91c15/boomerang/player.cpp) 逐字节一致。共 254,821 个 ASCII 字符，上限为 262,144。SHA-256 为 `db9162029f26bc03c268d8d463cb5dc630c6893164848d7dff53fc52b634f29a`。
 
@@ -78,6 +80,65 @@ python3 compare.py holdv2 holdv3 --foes o1 o2 o3 o4 o5 o6 o7 o8
 python3 compare.py holdv2 holdv3 --foes o5 o6 o7 o8
 python3 evaluate.py player.cpp build/v2.cpp --rounds 50 --seed 73068262 --workers 2 --tag direct
 ```
+
+## 模块对照实验
+
+在第 3 版源码中依次关闭瞄准修正、开局导航、短期防守推演，并另外测试三项同时关闭。策略网络、权重、温度和其他参数保持不变。所有文件都由独立的官方裁判进程运行。
+
+第一组对手为没有参加训练的 Opus、Sol、GLM 和 Hydrogen，每个版本各打 2,400 局。下面的差值为完整版本减去对应的实验版本，正数表示启用该模块的得分更高。区间按 300 个地图与种子组合估算。
+
+| 对照设置 | 首测得分率 | 同赛程复测 | 串行核对后 | 完整版优势及近似 95% 误差（百分点） |
+| --- | ---: | ---: | ---: | ---: |
+| 完整版 | 73.625% | 73.583% | 73.625% | — |
+| 关闭瞄准修正 | 73.792% | 73.917% | 73.875% | −0.25 ± 1.85 |
+| 关闭导航 | 72.667% | 72.667% | 72.583% | +1.04 ± 2.61 |
+| 关闭防守 | 50.563% | 50.563% | 50.563% | +23.06 ± 2.46 |
+| 关闭全部三项 | 51.417% | 51.500% | 51.500% | +22.12 ± 2.79 |
+
+第二组由完整第 3 版直接对阵四个实验版本，使用另一批种子，每个对手各 1,200 局。这一表始终从完整版本的视角计分。
+
+| 实验对手 | 首测得分率 | 同赛程复测 | 串行核对后的胜 / 平 / 负 | 核对后得分率 |
+| --- | ---: | ---: | ---: | ---: |
+| 关闭瞄准修正 | 47.58% | 47.67% | 565 / 14 / 621 | 47.67% |
+| 关闭导航 | 50.38% | 50.29% | 599 / 9 / 592 | 50.29% |
+| 关闭防守 | 55.54% | 55.71% | 660 / 13 / 527 | 55.54% |
+| 关闭全部三项 | 52.33% | 52.50% | 622 / 12 / 566 | 52.33% |
+
+两种测试都支持保留防守推演。瞄准和导航的总体收益在这批赛程中没有明显超过抽样误差。模块会相互影响，表内差值不能直接相加。
+
+### 计时与复测
+
+两组一共 16,800 局，使用相同编译产物在 WSL 内各运行两次。首轮直接执行项目目录下的程序，第二轮把程序复制到 Linux 临时目录。常规步始终使用 10 毫秒 CPU 上限。两轮分别有 18 局和 21 局至少一方发生故障，其中包括完整第 3 版自身超时的情况。不同的 CPU 负载可能影响提前停止推演的时机。
+
+两轮中，44 局的回放摘要不同，26 局胜负结果不同。将回放差异和故障去重后，共需核对 46 局。每局单独运行 5 次，230 次均无故障，且每局 5 次的回放摘要完全相同。表中保留首测和复测两列，单独列出按以上核对结果替换这 46 局后的数字。上线表现以评测机实际逐局记录为准。
+
+<details>
+<summary>复现实验与串行核对</summary>
+
+在仓库根目录运行。每个 `--tag` 对应一组保存在 `reports/` 下的 JSON 文件。执行此例会跑两轮共 33,600 局，另加按实际情况触发的核对对局。所用机器的计时抖动会影响需要核对的局数。
+
+```bash
+cd boomerang
+python3 fetch.py --extended
+python3 ablate.py --rounds 50 --workers 3 --seed 25123041 --tag abl
+python3 ablate.py --rounds 50 --workers 3 --seed 25123041 --tag native --stage
+opponents=(build/ablate_{focus,nav,guard,all}.cpp)
+python3 evaluate.py player.cpp "${opponents[@]}" --rounds 100 --workers 2 \
+    --seed 191208341 --tag v3abl
+python3 evaluate.py player.cpp "${opponents[@]}" --rounds 100 --workers 2 \
+    --seed 191208341 --tag nativev3 --stage
+for name in full focus nav guard all; do
+    src="build/ablate_$name.cpp"
+    if [ "$name" = full ]; then src=player.cpp; fi
+    python3 verify_runs.py "$src" o5 o6 o7 o8 \
+        --runs "abl-$name" "native-$name" --out "checked-$name"
+done
+python3 verify_runs.py player.cpp "${opponents[@]}" \
+    --runs v3abl nativev3 --out checked-v3
+python3 compare.py checked-guard checked-full --foes o5 o6 o7 o8
+```
+
+</details>
 
 ## 第 1 版与第 2 版的复测
 
