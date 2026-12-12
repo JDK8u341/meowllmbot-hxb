@@ -29,6 +29,17 @@ python3 diagnose.py sample-o1 sample-o2
 
 执行 `python3 fetch.py --extended` 会额外下载 `o5` 至 `o8`，依次为 Opus 海选版、Sol 团队终版、GLM 团队终版和 Hydrogen 海选版。训练用的固定对手池不包含这四位。比较两份程序时用相同的 `--rounds` 和 `--seed`，分别指定 `--tag`，然后运行 `python3 compare.py 旧标签 新标签 --foes o5 o6 o7 o8`。
 
+## 查看排位战绩
+
+在 `boomerang/` 目录中执行下面两条命令。第一条通过官方 `rank_cli.py matches` 读取第 3 版的公开逐局摘要。第二条只读本地缓存。
+
+```bash
+python3 ranked.py v_20f512d2e271
+python3 ranked.py v_20f512d2e271 --offline
+```
+
+[统计脚本](boomerang/ranked.py)按对局 ID 去重，核对同图同种子的换边记录，按地图和座位汇总胜平负、常规步 CPU 峰值和故障。结果保存在 `reports/ranked/`，不含对手姓名、回放或私有日志。普通逐局记录只在线保留一天，首次运行时已经过期的对局无法补回。榜单只统计现役版本之间的对局，局数可能与本地记录不同。
+
 ## 第 3 版如何决策
 
 1. [观测与几何](boomerang/features.hpp) 记录自己当前的状态和对手延迟四步的状态。把坐标转到以对手为正前方的局部坐标系，编码地形、运动历史、技能冷却和回旋镖轨迹。
