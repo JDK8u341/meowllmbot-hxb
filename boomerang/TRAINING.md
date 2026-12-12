@@ -2,6 +2,19 @@
 
 在 Linux 或 WSL 的 `boomerang/` 目录执行以下示例。训练需要支持 OpenMP 的 g++、Python 3.10 以上版本、NumPy、PyTorch 和支持 BF16 的 CUDA GPU。直接测试现役 [player.cpp](player.cpp) 只需 Python 标准库、g++ 和开发包。
 
+## 在 WSL 中申请 Colab 实例
+
+如果本地已经配置好 Colab CLI，可以使用 [reserve_gpu.py](reserve_gpu.py) 分次申请一台训练实例。运行该命令会实际申请资源，成功后实例按所选硬件消耗计算单元。
+
+```bash
+mkdir -p build
+python3 -u reserve_gpu.py jd-training --devices G4 H100 --attempts 25
+```
+
+脚本轮流申请指定的设备。遇到 502、503 或 504 时，从等待 75 秒开始，每次增加 10 秒，最长等待 175 秒。申请成功立即输出 `Ready` 并以状态码 0 退出。调用方可以监听脚本退出和标准输出。已达到额度、请求被拒绝、连接超时或出现其他错误时停止重试，先用 `colab sessions` 检查实际分配结果。
+
+在等待期间创建 `build/cancel_request` 可以停止下一次尝试。取消请求不会释放已经分配的实例。保存训练结果后使用 `colab stop -s jd-training` 释放对应实例，再用 `colab sessions` 检查。会话名请与申请时保持一致。
+
 ## 自我对弈
 
 ```bash
