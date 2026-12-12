@@ -2,7 +2,7 @@
 
 [回旋镖大作战 1v1 排位赛](https://arena.meowllm.top/rank/boomerang/) 的 C++17 Bot。可在[选手档案](https://arena.meowllm.top/rank/boomerang/bot.html#b_1266cdba6e88)查看当前名次、分数和最近交手。
 
-[参赛源码](boomerang/player.cpp) · [本地测试结果](RESULTS.md) · [训练与打包](boomerang/TRAINING.md) · [官方规则](https://arena.meowllm.top/rank/agents.md)
+[参赛源码](boomerang/player.cpp) · [排位与测试结果](RESULTS.md) · [训练与打包](boomerang/TRAINING.md) · [官方规则](https://arena.meowllm.top/rank/agents.md)
 
 ## 直接运行
 
@@ -29,14 +29,14 @@ python3 diagnose.py sample-o1 sample-o2
 
 执行 `python3 fetch.py --extended` 会额外下载 `o5` 至 `o8`，依次为 Opus 海选版、Sol 团队终版、GLM 团队终版和 Hydrogen 海选版。训练用的固定对手池不包含这四位。比较两份程序时用相同的 `--rounds` 和 `--seed`，分别指定 `--tag`，然后运行 `python3 compare.py 旧标签 新标签 --foes o5 o6 o7 o8`。
 
-## 第 2 版如何决策
+## 第 3 版如何决策
 
 1. [观测与几何](boomerang/features.hpp) 记录自己当前的状态和对手延迟四步的状态。把坐标转到以对手为正前方的局部坐标系，编码地形、运动历史、技能冷却和回旋镖轨迹。
-2. [策略网络](boomerang/policy.hpp) 从自我对弈中学习 16 个移动方向和 32 个动作选项。在对手可能出手时增加横向移动倾向，并排除明显会落坑的路线。
-3. [方向预测](boomerang/tracking.hpp) 根据历史位置、可见速度和地形，估计沿 47 个方向出手的效果。[出手判断](boomerang/focus.hpp) 结合障碍物、命中估计和原策略，决定是否改动动作。
+2. [策略网络](boomerang/policy.hpp) 用 PPO 在自我对弈、与历史版本和四个官方 AI 的练习中学习。每步从 16 个移动方向和 32 个动作选项中做决策，并排除明显会落坑的路线。
+3. 当策略决定出手且目标可见、距离合适时，[方向预测](boomerang/tracking.hpp) 根据历史位置、可见速度和地形，估计沿 47 个方向出手的效果。[瞄准模块](boomerang/focus.hpp) 降低有障碍物阻挡的方向的分数，再选择得分最高的方向。
 4. [导航与短期推演](boomerang/tactics.hpp) 使用预计算的地图距离场，并在发现来镖时将对手的旧状态推到当前步。再用官方物理引擎检验不同应对方式，优先避开短期内的致命碰撞。
 
-训练用的价值网络可以访问模拟器的真实状态。参赛程序只读取裁判传入的合法观测。实验代码还包含可选的走位风险模型和 6 位权重格式，当前第 2 版使用两套 8 位权重。
+训练用的价值网络可以访问模拟器的真实状态。参赛程序只读取裁判传入的合法观测。实验代码还包含可选的走位风险模型和 6 位权重格式，第 3 版部署了两套 8 位权重，并单独调整每个网络首层输入的量化范围。
 
 ## 许可与比赛规则
 

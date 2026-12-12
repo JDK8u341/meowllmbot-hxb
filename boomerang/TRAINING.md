@@ -22,7 +22,7 @@ python3 fetch.py --official
 mkdir -p build
 g++ -std=c++17 -O3 -march=native -fopenmp -fPIC -shared -Ikit env.cpp -o env.so
 python3 train.py --threads 12 --games 1024 --seed 341 --iters 1300 --save 100
-python3 pack.py check/policy001300.npz -o build/base.cpp --encoded build/base.b85
+python3 pack.py check/policy001300.npz -o build/base.cpp --encoded build/base.b85 --equalize
 ```
 
 `env.cpp` 并行运行裁判，`train.py` 用 PPO 更新策略和价值网络。每轮默认同时运行 1,024 局，每局取 64 步、两个座位，共 131,072 次动作决策。初期部分训练局从较近的随机位置开始，最终评测使用官方初始条件。
@@ -80,7 +80,7 @@ python3 pack.py check/policy001300.npz --trace build/trace.npz --risk build/risk
   --bits 6 --params 0 0 0 0 1 .60 .14 0 20 12 8 -o build/experiment.cpp
 ```
 
-`generate.py` 默认用本仓库的 `player.cpp` 作为运行框架并替换策略权重，可以传入多个 `.b85` 文件。用 `--player build/experiment.cpp` 更换框架时，要保证打包 `.b85` 和框架的 `--bits`、`--equalize` 设置相同。`risk_labels.hpp` 对短期内可能出现的来镖，分别模拟 16 个方向的走路、冲刺和边走边出手。该模型只用于实验。
+`generate.py` 默认用本仓库的 `player.cpp` 作为运行框架并替换策略权重，可以传入多个 `.b85` 文件。第 3 版框架需要 8 位权重和 `--equalize`。用 `--player build/experiment.cpp` 更换框架时，要保证打包 `.b85` 和框架的 `--bits`、`--equalize` 设置相同。`risk_labels.hpp` 对短期内可能出现的来镖，分别模拟 16 个方向的走路、冲刺和边走边出手。该模型只用于实验。
 
 ## 验证与筛选
 
@@ -109,3 +109,50 @@ python3 evaluate.py build/candidate.cpp player.cpp o1 o2 --seed 618341 --rounds 
 `pack.py` 也接受 `--temperatures 0.35 0.25` 和 `--biases 0 0 0`，分别设置移动和动作温度，以及出手、冲刺和近战的偏置。温度为零时取分数最高的动作。
 
 若使用 `sweep.py --cases`，传入 JSON 二维数组。每行前七项依次为移动温度、动作温度、出手偏置、冲刺偏置、近战偏置、防御开关、导航开关。第八项可以是备用策略权重的 `.b85` 路径，或用 `"-"` 表示内置权重。后面按表中顺序覆盖打包参数。
+
+## 最后一轮训练记录
+
+最终策略从自我对弈开始，再加入旧版本、官方 AI 和参赛程序的短期防守推演。表中的轮数只用于区分各次运行。不同分支会从相同策略分别开始训练。
+
+| 训练阶段 | 起始状态 | 结束轮数 | 种子 | 并行对局 / CPU 线程 | 学习率 / 熵系数 | 随机起点比例参数 / 塑形系数 / 衰减轮数 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 初期自我对弈 | 随机初始化 | 3,183 | 341 | 1,024 / 12 | .00048 / .0040 | .45 / .90 / 4,500 |
+| 多种风格 | 恢复第 3,183 轮的完整状态 | 10,200 | 342 | 1,024 / 12 | .00039 / .0050 | .31 / .54 / 7,800 |
+| 固定旧策略 | 多种风格第 4,500 轮 | 3,100 | 345 | 2,048 / 32 | .00029 / .0045 | .29 / .46 / 2,900 |
+| 引入 Astra | 多种风格第 4,500 轮 | 2,700 | 348 | 1,024 / 40 | .00028 / .0045 | .22 / .48 / 2,600 |
+| 四个官方对手和防守推演 | 引入 Astra 第 1,400 轮 | 1,750 | 361 | 1,024 / 42 | .00022 / .0038 | .20 / .35 / 1,700 |
+
+前两行运行在 NVIDIA L4 上，后三行使用 RTX PRO 6000 Blackwell。共同参数为每局截取 64 步，每轮做 3 遍 PPO 更新，折扣系数 .997，GAE 系数 .96。小批量大小通常为 8,192，在 2,048 个并行对局下为 16,384。初期之后都开启了 `--variety 1`。最后三行只加载起始策略，重新初始化价值网络和优化器。
+
+固定对手的来源如下。轮数低于 3,183 的初期模型来自第一行，其余基础模型来自第二行。
+
+- 第三行使用基础模型第 1,300、1,900、2,500、3,300、3,900、4,500、6,100、7,000 轮。
+- 第四行使用基础模型第 1,300、1,900、3,300、4,500、6,100、7,000 轮，外加第三行第 800 和 2,100 轮。开启 `JD_ASTRA`。
+- 第五行使用基础模型第 1,300、4,500、6,100、7,000 轮，第三行第 400、1,000、2,100、3,100 轮，以及第四行第 400、1,000、1,400、2,200 轮。开启 `JD_ROSTER` 和 `JD_TRAIN_SAFETY`。
+
+训练中的固定方向预测模型沿用第 2 版。第三、四行使用该模型的 6 位量化版本，第五行使用第 2 版参赛文件中的 8 位版本。对手池的分配方法在最后一轮改成了固定种子的随机排列，以免某些快照长期落在被官方陪练替代的座位。
+
+要用第 2 版的固定方向预测和防守代码编译最后一轮训练环境，可在包含项目完整历史的仓库中运行以下命令。编译前先运行 `python3 fetch.py --official`。
+
+```bash
+mkdir -p build
+git show 5b91c15:boomerang/player.cpp > build/v2.cpp
+g++ -std=c++17 -O3 -march=native -fPIC -fopenmp -shared -Ikit \
+  '-DJD_TRAIN_PLAYER="build/v2.cpp"' -DJD_ROSTER -DJD_TRAIN_SAFETY env.cpp -o env.so
+```
+
+### 用已保存的检查点打包
+
+下列路径约定 `build/z1750.npz` 是第五行的最终策略，`build/focus1.npz` 是方向预测模型。已发布的单文件源码包含运行需要的全部权重。原始训练数据和中间检查点留在本地。复现方法和超参数不保证在不同硬件上重训出相同字节。
+
+```bash
+python3 pack.py build/z1750.npz --trace build/focus1.npz --equalize \
+  --params 0 0 0 0 1 1 0 -o build/z1750.cpp
+sha256sum build/z1750.cpp
+```
+
+| 文件 | SHA-256 |
+| --- | --- |
+| 策略 `z1750.npz` | `cb5a087c8ee32a9a68ab7db7c202990401b18dfb9ffddbad0068f104a4fb35cb` |
+| 方向预测 `focus1.npz` | `d8763ec9db7c50e304be200e29c014c5f2c654f8442607e107f9e31de431497a` |
+| 生成的 `z1750.cpp` | `1f99b42168f9f0babaf1be39129cb326597714b5324461f7efb0c19fbbd8013a` |
