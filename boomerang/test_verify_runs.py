@@ -34,6 +34,17 @@ class Verification(unittest.TestCase):
                 self.assertEqual(clean, [])
                 self.assertEqual(unresolved, [('ruins', 1, 0)])
 
+    def test_single_report_threshold_and_faults(self):
+        rows = [dict(game(1), maximum=4.4), dict(game(2), maximum=4.5),
+                dict(game(3, faults=['timeout']), maximum=.3)]
+        run = Mock(side_effect=lambda m, seed, seat: game(seed))
+        clean, checked, unresolved = reconcile(rows, None, run, 2, threshold=4.5)
+        self.assertEqual([r['seed'] for r in clean], [1, 2, 3])
+        self.assertEqual([r['first']['seed'] for r in checked], [2, 3])
+        self.assertTrue(all(r['second'] is None for r in checked))
+        self.assertEqual(run.call_count, 4)
+        self.assertEqual(unresolved, [])
+
     def test_reject_mismatched_schedules(self):
         for a, b in [([], []), ([game()], [game(2)]), ([game()], [game(score=0)]),
                      ([game(), game()], [game(), game()]), ([game()], [])]:

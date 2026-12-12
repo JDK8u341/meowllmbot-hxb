@@ -17,6 +17,8 @@
 | 16:34 | v3 | 200 | 124 / 0 / 76 | 561.2 | 50 / 503 |
 | 16:46 | v3 | 360 | 224 / 0 / 136 | 628.4 | 30 / 503 |
 | 16:53 | v3 | 512 | 296 / 0 / 216 | 625.5 | 33 / 503 |
+| 17:04 | v3 | 802 | 448 / 2 / 352 | 637.0 | 31 / 504 |
+| 17:06 | v3 | 834 | 469 / 2 / 363 | 643.5 | 28 / 504 |
 
 v1 被替换时共打了 272 局，存档分数为 329.1。v2 的版本号为 `v_8bf5b767224a`，参赛源文件与 [5b91c15 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/5b91c15/boomerang/player.cpp) 逐字节一致。共 254,821 个 ASCII 字符，上限为 262,144。SHA-256 为 `db9162029f26bc03c268d8d463cb5dc630c6893164848d7dff53fc52b634f29a`。
 
@@ -136,6 +138,62 @@ done
 python3 verify_runs.py player.cpp "${opponents[@]}" \
     --runs v3abl nativev3 --out checked-v3
 python3 compare.py checked-guard checked-full --foes o5 o6 o7 o8
+```
+
+</details>
+
+## 石阵的出手机会
+
+在第 3 版约 384 局时，选择与它在石阵和裂冰都完成过换边对局的对手。对每个对手版本，每张图只取最近的一组。按两组中较早的开局时间倒序，取最近的八个对手版本，核对了 32 局回放。石阵得到 6 / 16 分，裂冰得到 12 / 16 分。石阵十场失利中，有七场在出局前一帧手中没有回旋镖。这只是一个线索，失去持有状态也可能是处于劣势的结果。
+
+为检验减少出手是否有帮助，在第 3 版上只调整 `shootBias`。这个参数加在投掷动作的网络分数上，负数代表减少主动出手。对手是第 3 版、第 2 版、关闭瞄准修正的第 3 版以及四个未参加训练的官方 AI。每个设置覆盖六张地图，每图 25 个种子、两个座位，共 2,100 局，其中石阵 350 局。
+
+| 出手偏置 | 全图得分率 | 石阵得分率 | 石阵场均出手次数 |
+| ---: | ---: | ---: | ---: |
+| 0（参赛版本） | 67.05% | 67.29% | 1.117 |
+| −1 | 67.26% | 68.71% | 1.066 |
+| −2 | 66.81% | 68.00% | 1.003 |
+| −3 | 66.60% | 65.86% | 0.983 |
+| −5 | 66.98% | 63.57% | 0.863 |
+| +1.5 | 66.93% | 67.43% | 1.163 |
+
+初筛种子为 `12121650`。快速同进程测试中出现内存错误，该次测试未用于选取参数。上表采用独立裁判的 12,600 局。其中 21 局有一方报告故障。对任意一方报告故障或本方常规步 CPU 达到 4.5 毫秒的 50 局逐局串行复测，每局 5 次。复测均无故障，每局 5 次回放摘要都相同。按复测结果计分，有 7 局胜负发生变化。
+
+初筛中得分最高的是 −1。按 25 个种子分组估计，石阵的提升为 1.43 ± 2.91 个百分点。使用另一批种子对这一设置做了独立复测。只在石阵上与上述七个对手各打 150 组换边对局，双方均未发生故障。完整第 3 版取得 1,400 胜、16 平、684 负，得分率 67.05%。偏置 −1 版本取得 1,391 胜、20 平、689 负，得分率 66.71%。差值为 −0.33 ± 1.09 个百分点。对达到 4.5 毫秒的两局各串行复测五次，得分不变。减少出手没有带来稳定提升，参赛时保留了偏置 0。
+
+<details>
+<summary>复现偏置实验</summary>
+
+先按上面的模块实验生成 `build/ablate_focus.cpp` 并下载全部官方陪练。以下示例中，`--threshold-ms` 只用于事后筛选需要核对的记录，对局时仍然使用官方时限。
+
+```bash
+cd boomerang
+git show 5b91c15:boomerang/player.cpp > build/v2.cpp
+python3 - <<'PY'
+from pathlib import Path
+s = Path('player.cpp').read_text()
+marker = 'float shootBias=0,'
+assert s.count(marker) == 1
+for i, bias in enumerate([0, -1, -2, -3, -5, 1.5]):
+    code = s if not i else s.replace(marker, f'float shootBias={float(bias)}f,')
+    Path(f'build/throw{i}.cpp').write_text(code)
+PY
+foes=(player.cpp build/v2.cpp build/ablate_focus.cpp o5 o6 o7 o8)
+labels=(player v2 ablate_focus o5 o6 o7 o8)
+for i in 0 1 2 3 4 5; do
+    python3 evaluate.py "build/throw$i.cpp" "${foes[@]}" \
+        --seed 12121650 --rounds 25 --workers 3 --tag "policy$i"
+    python3 verify_runs.py "build/throw$i.cpp" "${foes[@]}" \
+        --runs "policy$i" --out "checked-policy$i" --threshold-ms 4.5
+done
+for i in 0 1; do
+    python3 evaluate.py "build/throw$i.cpp" "${foes[@]}" \
+        --maps stonecircle --seed 19011703 --rounds 150 --workers 2 --stage --tag "stone$i"
+    python3 verify_runs.py "build/throw$i.cpp" "${foes[@]}" \
+        --runs "stone$i" --out "checked-stone$i" --threshold-ms 4.5
+done
+python3 compare.py checked-policy0 checked-policy1 --foes "${labels[@]}"
+python3 compare.py checked-stone0 checked-stone1 --foes "${labels[@]}"
 ```
 
 </details>

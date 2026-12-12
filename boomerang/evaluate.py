@@ -62,6 +62,8 @@ def main():
     parser.add_argument('--seed',type=int,default=80341)
     parser.add_argument('--tag',default='run')
     parser.add_argument('--replays',action='store_true')
+    parser.add_argument('--maps', nargs='+', choices=config['maps'],
+                        help='Play only these maps, using the same seeds as a complete schedule')
     parser.add_argument('--stage', action='store_true',
                         help='Copy static executables to the local temporary filesystem before playing')
     args=parser.parse_args()
@@ -91,8 +93,14 @@ def run_series(args, folder):
         rep=Path('build')/tag if args.replays else None
         if rep:rep.mkdir(parents=True,exist_ok=True)
         rng=random.Random(args.seed)
-        jobs=[(agent,opp,ref,mapid,seed,seat,rep) for j in range(args.rounds)
-              for mapid in config['maps'] for seed in (rng.randrange(1,2**31),) for seat in (0,1)]
+        jobs = []
+        selected = [m for m in config['maps'] if not args.maps or m in args.maps]
+        for _ in range(args.rounds):
+            for mapid in config['maps']:
+                seed = rng.randrange(1, 2**31)
+                if mapid in selected:
+                    for seat in (0, 1):
+                        jobs.append((agent, opp, ref, mapid, seed, seat, rep))
         print('Testing',agent.name,'vs',opp.name,len(jobs),flush=True)
         t=time.monotonic()
         with ThreadPoolExecutor(args.workers) as pool:
@@ -100,7 +108,7 @@ def run_series(args, folder):
             for r in pool.map(one,jobs):
                 rows.append(r)
                 if len(rows)%60==0:print(len(rows),round(time.monotonic()-t,1),summarize(rows),flush=True)
-        bymap={m:summarize([r for r in rows if r['map']==m]) for m in config['maps']}
+        bymap={m:summarize([r for r in rows if r['map']==m]) for m in selected}
         result=dict(tag=tag,staged=args.stage,source=agent.name,opponent=opp.name,seed=args.seed,summary=summarize(rows),bymap=bymap,rows=rows)
         Path('reports').mkdir(exist_ok=True)
         Path('reports',tag+'.json').write_text(json.dumps(result,indent=1))
