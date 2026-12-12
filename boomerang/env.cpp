@@ -1,0 +1,175 @@
+// Vectorized self-play on the official simulator. One game per environment.
+// Even rows are seat 0, odd rows seat 1. Decisions use Game::observe only.
+#define DART_NO_MAIN
+#include "features.hpp"
+#include <omp.h>
+#include <fstream>
+#include <random>
+#include <atomic>
+#include <chrono>
+using namespace jd;
+namespace {
+struct MapInfo {
+    std::shared_ptr<Map> map;
+    Board board;
+    std::vector<XY> starts;
+};
+Config cfg;
+MapInfo maps[6];
+const char* names[6]={"twinlakes","yinyang","icefloes","skybridge","ruins","stonecircle"};
+struct Env {
+    std::mt19937 rng;
+    Memory mem[2];
+    Features f[2];
+    Obs o[2];
+    Game g;
+    int mid;
+    float last, mix=.35f;
+    const Board& board()const{return maps[mid].board;}
+    float rand01(){return (rng()>>8)*(1.f/16777216);}
+    float potential(int i)const{
+        const auto& p=g.p[i];const auto& d=g.d[i];
+        auto& b=board();
+        float dist=(pos(p)-b.center).len();
+        float value= -.024f*min(9.f,dist*.001f);
+        if(d.st==D_HAND)value+=.092f;
+        else if(d.st==D_GROUND||d.st==D_RISE)value-=.018f*min(4.f,(pos(p)-pos(d)).len()*.001f);
+        else value+=.024f;
+        value-=.036f*clip(p.cd*.08f,0,1);
+        if(p.st==S_STUN)value-=.14f;
+        if(g.in_grass(i)&&!p.expose)value+=.02f;
+        value-=.12f*clip(1.f-b.life(g.t,pos(p))/32.f,0,1);
+        return value;
+    }
+    void reset(){
+        mid=rng()%6;
+        auto& entry=maps[mid];
+        g=Game(cfg,entry.map,false,rng());
+        if(rand01()<mix){
+            auto& a=entry.starts;
+            for(int i=0;i<25;i++){
+                XY p=a[rng()%a.size()],q=a[rng()%a.size()];float r=(p-q).len();
+                if(r<1850||r>7900||wall_between(*entry.map,p.x,p.y,q.x,q.y))continue;
+                for(int k=0;k<2;++k){
+                    XY z=k==0?p:q;
+                    g.p[k].x=g.spx[k]=g.d[k].x=rnd(z.x);
+                    g.p[k].y=g.spy[k]=g.d[k].y=rnd(z.y);
+                    if(rand01()<.2f)g.p[k].cd=rng()%15;
+                }
+                g.snapshot();break;
+            }
+        }
+        for(int i=0;i<2;i++)mem[i].reset(pos(g.p[1-i]));
+        last=potential(0)-potential(1);
+    }
+    void encode(float* in){
+        for(int k=0;k<2;k++){
+            o[k]=g.observe(k);
+            float* x=in+k*(F+V+MASK);
+            f[k].build(board(),mem[k],o[k],x,x+F+V);
+            f[k].critic(g,k,x+F);
+        }
+    }
+    void step(const int* a, float* out, float* st, float shaping){
+        Action act[2];int kinds[2]{};
+        for(int i=0;i<2;i++){
+            act[i]=f[i].decode(board(),o[i],a[2*i],a[2*i+1]);
+            kinds[i]=act[i].act;
+            st[10+kinds[i]]++;
+        }
+        g.step(act);
+        float end=g.over;
+        float now=g.over?0.f:(potential(0)-potential(1));
+        float r=shaping*(.997f*now-last);
+        last=now;
+        float cost=0;
+        if(g.over){
+            st[0]++;st[1]+=g.t;st[2]+=g.winner==0;st[3]+=g.winner==1;
+            for(int k=0;k<2;++k){
+                auto& p=g.p[k];
+                st[4]+=p.k_dart;st[5]+=p.k_slash;st[6]+=p.k_fall;
+                st[7]+=p.cause==K_FALL&&p.killer<0;
+                st[8]+=p.n_block;st[9]+=p.n_clash;
+                st[15]+=p.kick_hits;
+                st[16]+=p.n_dash_melee;
+                st[17]+=p.n_throw;
+                st[18]+=p.n_pick;
+            }
+            r+=g.winner==0?1.f:g.winner==1?-1.f:0.f;
+            if(g.winner==-1)cost=g.t>=g.cf.steps?.2f:.03f;
+            reset();
+        }
+        out[0]=r-cost; out[1]=end;
+        out[2]=-r-cost;out[3]=end;
+    }
+};
+std::vector<Env> envs;
+constexpr int stat_size=20;
+int threads=1;
+}
+extern "C" int init_env(int count,int nt,int seed, float mix, float* start){
+    threads=nt;
+    omp_set_dynamic(0);
+    for(int m=0;m<6;m++){
+        MapInfo& a=maps[m];
+        a.map=std::make_shared<Map>();
+        std::ifstream in(std::string("kit/maps/")+names[m]+".txt");
+        std::ostringstream txt;txt<<in.rdbuf();
+        if(!in||!parse_map(txt.str(),*a.map).empty())return -1;
+        a.board.init(cfg,*a.map);
+        a.starts.clear();
+        for(int y=500;y<a.map->height();y+=250)for(int x=500;x<a.map->width();x+=250){
+            XY p={float(x),float(y)};
+            if((p-a.board.center).len2()<5600.f*5600&&!a.board.pit(0,x,y)&&!circle_hits_wall(*a.map,cfg.body_r,x,y))
+                a.starts.push_back(p);
+        }
+        if(a.starts.empty())return -2;
+    }
+    envs.resize(count);
+    #pragma omp parallel for num_threads(nt) schedule(static)
+    for(int i=0;i<count;i++){
+        envs[i].rng.seed(seed+i*619);
+        envs[i].mix=mix;envs[i].reset();
+        envs[i].encode(start+2*i*(F+V+MASK));
+    }
+    return F+V+MASK;
+}
+extern "C" void rollout(const int* a,float* next,float* out,float* stats,float shaping,float mix){
+    int count=envs.size();
+    #pragma omp parallel num_threads(threads)
+    {
+        float st[stat_size]{};
+        #pragma omp for schedule(static)
+        for(int i=0;i<count;i++){
+            auto& e=envs[i];e.mix=mix;
+            e.step(a+4*i,out+4*i,st,shaping);
+            e.encode(next+2*i*(F+V+MASK));
+        }
+        #pragma omp critical
+        for(int j=0;j<stat_size;j++)stats[j]+=st[j];
+    }
+}
+#ifdef BENCH
+int main(int argc,char** argv){
+    int n=argc>1?atoi(argv[1]):512;
+    std::vector<float>x(2*n*(F+V+MASK)),r(4*n);
+    std::vector<int>a(4*n);
+    float stats[20]{};
+    if(init_env(n,argc>2?atoi(argv[2]):6,129,.5f,x.data())<0)return 1;
+    auto t=std::chrono::steady_clock::now();
+    std::mt19937 gen(3);
+    for(int i=0;i<300;i++){
+        for(int k=0;k<2*n;k++){
+            const float* bias=&x[(k+1)*(F+V+MASK)-MASK];
+            a[2*k]=gen()%MOV;
+            int m=gen()%ACT;
+            a[2*k+1]=bias[MOV+m]>-100?m:0;
+        }
+        rollout(a.data(),x.data(),r.data(),stats,1,.5f);
+    }
+    double secs=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+    std::cout<<n*600/secs<<" agent steps/s; "<<stats[0]<<" matches\n";
+    for(auto v:stats)std::cout<<v<<' ';
+    std::cout<<std::endl;
+}
+#endif
