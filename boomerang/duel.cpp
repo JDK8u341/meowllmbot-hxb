@@ -3,8 +3,21 @@
 #include <bits/stdc++.h>
 #include "dart.hpp"
 #include PLAYER_FILE
+#ifdef JD_SIX
+constexpr size_t alt_length=130320;
+#else
+constexpr size_t alt_length=171840;
+#endif
+#ifdef JD_MIRROR
+#undef JD_SIX
+#undef JD_TRACE
+#undef JD_RISK
+#endif
 namespace opponent {
 #include OPP_FILE
+#ifdef JD_MIRROR
+using Bot=jd::Pilot;
+#endif
 }
 using namespace dart;
 int main(int argc,char**argv){
@@ -31,7 +44,7 @@ int main(int argc,char**argv){
         string file="-",alt;
         if(spec>>file && file!="-"){
             ifstream data(file);
-            if(!(data>>alt)||alt.size()%5)return 5;
+            if(!(data>>alt)||alt.size()!=alt_length)return 5;
         }
         vector<float> tuning;
         for(float v;spec>>v;)tuning.push_back(v);

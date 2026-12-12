@@ -3,9 +3,11 @@ import argparse, concurrent.futures, itertools, subprocess, os, json
 from pathlib import Path
 from statistics import mean
 
-def compile_pair(source, opponent, out):
+def compile_pair(source, opponent, out, mirror=False):
+    Path(out).parent.mkdir(exist_ok=True)
+    extra=['-DJD_MIRROR'] if mirror else []
     subprocess.run(['g++','-std=c++17','-O3','-march=native','-Ikit',f'-DPLAYER_FILE="{source}"',
-                    f'-DOPP_FILE="{opponent}"','duel.cpp','-o',out],check=True)
+                    f'-DOPP_FILE="{opponent}"',*extra,'duel.cpp','-o',out],check=True)
 
 def sweep(binary, cases, start, rounds, workers):
     inputs='\n'.join(f'{i} '+ ' '.join(map(str,p)) for i,p in enumerate(cases))+'\n'
@@ -38,9 +40,10 @@ if __name__=='__main__':
     if args.cases: cases=json.load(open(args.cases))
     res=[[] for _ in cases]
     for j in args.opp:
-        opp='bench/official'+j+'.cpp' if j.isdigit() else 'kit/sparring/'+j+'.cpp'
-        binary='build/'+args.tag+'-duel'+j
-        compile_pair(args.player,opp,binary)
+        mirror=j.endswith('.cpp')
+        opp=j if mirror else ('bench/official'+j+'.cpp' if j.isdigit() else 'kit/sparring/'+j+'.cpp')
+        binary='build/'+args.tag+'-duel'+Path(j).stem
+        compile_pair(args.player,opp,binary,mirror)
         scores=sweep(binary,cases,args.seed,args.rounds,args.workers)
         print('vs',j, [summarize(r)[0] for r in scores],flush=True)
         for i,row in enumerate(scores):res[i].extend(row)

@@ -1,5 +1,8 @@
 // JDK8u341 : CPU policy for boomerang-1v1.
 #include "features.hpp"
+#ifdef JD_RISK
+#include "risk.hpp"
+#endif
 #ifdef JD_TRACE
 #include "tracking.hpp"
 #endif
@@ -18,6 +21,18 @@ struct Weights {
             for(int k=3;k>=0;k--)buf.push_back((v>>(k*8))&255);
         }
     }
+    unsigned cache=0;
+    int bits=0;
+    int next(){
+#ifdef JD_SIX
+        while(bits<6){cache|=unsigned(buf[index++])<<bits;bits+=8;}
+        int value=int(cache&63u)-32;
+        cache>>=6;bits-=6;
+        return value;
+#else
+        return int((signed char)buf[index++]);
+#endif
+    }
     void read(void* x,size_t n){
         assert(index+n<=buf.size());std::memcpy(x,buf.data()+index,n);index+=n;
     }
@@ -28,7 +43,7 @@ struct Dense {
     void init(Weights& src){
         float scale[Out];src.read(scale,sizeof(scale));src.read(b,sizeof(b));
         for(int i=0;i<In;++i)for(int j=0;j<Out;++j)
-            w[i][j]=scale[j]*int((signed char)src.buf[src.index++]);
+            w[i][j]=scale[j]*src.next();
     }
     void forward(const float* input,float* output,bool act=true)const{
         std::memcpy(output,b,sizeof(b));
@@ -59,12 +74,18 @@ struct Policy {
 };
 
 #include "tactics.hpp"
+#ifdef JD_RISK
+#include "shelter.hpp"
+#endif
 #ifdef JD_TRACE
 #include "focus.hpp"
 #endif
 struct Pilot {
 #ifdef JD_TRACE
     Focus focus;
+#endif
+#ifdef JD_RISK
+    Shelter shelter;
 #endif
     Board board;
     Navigator nav;
@@ -97,6 +118,9 @@ struct Pilot {
         memory.reset({float(gi.spx[1-gi.seat]),float(gi.spy[1-gi.seat])});
         seed=(unsigned int)(gi.spx[gi.seat]*2971215073u+gi.spy[gi.seat]*1000081u+341u)|1u;
         net.load(alternate);
+#ifdef JD_RISK
+        shelter.load();
+#endif
 #ifdef JD_TRACE
         focus.load();
 #endif
@@ -112,10 +136,18 @@ struct Pilot {
         pred[MOV+1]+=meleeBias;
         for(int i=3;i<ACT;i++)pred[MOV+i]+=i<19?dashBias:shootBias;
         EarlyGame::priors(board,memory,o,f,pred,tune);
+#ifdef JD_RISK
+        float risk[RO]{};
+        bool aware=shelter.adjust(board,memory,o,pred,risk,tune);
+#endif
         int m=select(pred,MOV,moveTemp),a=select(pred+MOV,ACT,actTemp);
         Action act=f.decode(board,o,m,a);
 #ifdef JD_TRACE
         act=focus.adjust(board,memory,o,f,m,act,tune);
+#endif
+#ifdef JD_RISK
+        if(aware&&act.act==A_THROW&&tune[11]>0&&risk[32+m]>tune[11])
+            act=f.decode(board,o,m,0);
 #endif
         if(useNav)act=nav.guide(board,o,f,act);
         return guard?safety.finish(board,o,f,act,start):act;

@@ -2,9 +2,11 @@
 // come from observe(). Use later positions only for the supervised targets.
 #define DART_NO_MAIN
 #include "tracking.hpp"
+#include "risk.hpp"
 #include <random>
 #include <iostream>
 #include <fstream>
+#include <cstdlib>
 #include <map>
 using namespace jd;
 using namespace std;
@@ -13,6 +15,9 @@ Config cfg;
 map<string,Arena> arena;
 mt19937 eng(341);
 using Frame=array<Obs,2>;
+#ifdef DEFENSE
+#include "risk_labels.hpp"
+#else
 struct Sample{
     float x[TRACE],y[TARGETS];
 };
@@ -57,15 +62,20 @@ int examples(const vector<Frame>& states,const Board& b,int us,int skip,ostream&
     }
     return count;
 }
+#endif
 int main(int argc,char**argv){
     if(argc<2)return 1;
     ofstream file(argv[1],ios::binary);
+    ofstream validation;
+    if(argc>4)validation.open(argv[4],ios::binary);
     int skip=argc>2?atoi(argv[2]):1;
+    if(skip<1||skip>1000000||!file||(argc>4&&!validation))return 5;
     int games=0,count=0;
     string mapid;
     unsigned long long seed;
     int seat,n;
     while(cin>>mapid>>seed>>seat>>n){
+        if(seat<0||seat>1||n<1||n>cfg.steps)return 6;
         auto& a=arena[mapid];
         if(!a.m){
             a.m=make_shared<Map>();
@@ -83,10 +93,12 @@ int main(int argc,char**argv){
         }
         states.push_back({g.observe(0),g.observe(1)});
         if(n!=g.t)return 4;
-        count+=examples(states,a.b,seat,skip,file);
-        if(argc>3)count+=examples(states,a.b,1-seat,skip*2,file);
+        // Keep games with the same spawn seed on the same side of the split.
+        auto& stream=argc>4 && seed%13==0?validation:file;
+        count+=examples(states,a.b,seat,skip,stream);
+        if(argc>3)count+=examples(states,a.b,1-seat,skip*2,stream);
         games++;
     }
-    if(!file)return 5;
+    if(!file||(argc>4&&!validation))return 5;
     cerr<<games<<" replays, "<<count<<" labeled samples"<<endl;
 }

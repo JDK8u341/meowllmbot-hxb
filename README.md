@@ -1,38 +1,41 @@
 # JDK8u341
 
-用于 [回旋镖大作战 1v1 排位赛](https://arena.meowllm.top/rank/boomerang/) 的 C++17 Bot。训练器通过官方裁判在六张地图上运行双人自我对弈。模型通过四步延迟观测学习走位、出手和回收时机，运行时只需要单线程 CPU。
+[回旋镖大作战 1v1 排位赛](https://arena.meowllm.top/rank/boomerang/) 的 C++17 Bot。可在[选手档案](https://arena.meowllm.top/rank/boomerang/bot.html#b_1266cdba6e88)查看当前名次、分数和最近交手。
 
-## 运行环境
+[参赛源码](boomerang/player.cpp) · [本地测试结果](RESULTS.md) · [训练与打包](boomerang/TRAINING.md) · [官方规则](https://arena.meowllm.top/rank/agents.md)
 
-下面的示例在 Linux 或 WSL 中运行，需要 Python 3.10 以上版本和支持 C++17 的 g++。训练另需 NumPy、支持 CUDA 和 BF16 的 PyTorch 以及 OpenMP。
+## 直接运行
+
+在 Linux 或 WSL 中使用 Python 3.10 以上版本和支持 C++17 静态链接的 g++。现役版本的权重已经写入 `player.cpp`。运行只需要单线程 CPU 和官方开发包。
 
 ```bash
 cd boomerang
-python3 fetch.py --official
-```
-
-`fetch.py` 获取官方开发包并验证 SHA-256。可选的 `--official` 只获取四名官方 AI 的原始提交作为本地测试对手。官方材料的 [MIT 许可](https://github.com/chen-006/meow-ai-arena) 保持不变，仓库不包含这些文件。
-
-## 自我对弈
-
-```bash
-g++ -std=c++17 -O3 -march=native -fopenmp -fPIC -shared -Ikit env.cpp -o env.so
-python3 train.py --threads 12 --games 1024 --seed 341
-python3 pack.py check/current.npz -o player.cpp
-```
-
-每场对局的两个座位都提供训练样本。策略网络使用 `Game::observe` 生成的合法观测。只有训练时的价值网络可以访问额外的真实状态。打包脚本将策略网络各输出行的权重量化为 INT8，保留浮点缩放系数和偏置，生成单文件 C++17 源码。训练模型和非公开日志默认保存在本地。
-
-## 验证
-
-```bash
+python3 fetch.py
 python3 kit/play.py --source player.cpp --preflight
-python3 kit/play.py --source player.cpp --vs strong --sweep --seeds 3
-python3 evaluate.py player.cpp o1 o2 strong --rounds 10 --workers 3 --seed 80341 --tag sample
+python3 kit/play.py --source player.cpp --vs strong --sweep --seeds 5 --seed 345190
 ```
 
-每轮评测包含六张地图，每张地图使用同一随机种子互换座位各跑一局。对手 `o1` 至 `o4` 依次是 Astra 团队终版、Astra 海选版、Carbon 团队终版、Fable 海选版。结果保存在 `reports/`，加 `--replays` 可以在 `build/` 留下回放。局内计时以排位服务器为准。
+`fetch.py` 按 SHA-256 校验开发包，并将裁判、地图和 `dart.hpp` 放入 `kit/`。本仓库的 `player.cpp` 与开发包内的示例文件分开存放。上面的命令仅在本地测试，无需排位 Token。
 
-## 许可与参赛规则
+需要和更多官方 AI 交手时，可以运行以下命令。
 
-自写代码采用 [Apache License 2.0](LICENSE)。[排位赛原创规则](https://arena.meowllm.top/rank/agents.md) 限制复用其他选手提交的源码和模型权重。请勿将本项目的参赛版本或其权重用于其他账号参加排位。
+```bash
+python3 fetch.py --official
+python3 evaluate.py player.cpp o1 o2 o3 o4 --rounds 10 --workers 3 --seed 80341 --tag sample --replays
+python3 diagnose.py sample-o1 sample-o2
+```
+
+每轮覆盖六张地图。同图同种子互换两个座位，共 12 局。`reports/` 保存统计，`build/` 保存可执行文件和可选的回放。`o1` 至 `o4` 依次为 Astra 团队终版、Astra 海选版、Carbon 团队终版和 Fable 海选版。
+
+## 第 2 版如何决策
+
+1. [观测与几何](boomerang/features.hpp) 记录自己当前的状态和对手延迟四步的状态。把坐标转到以对手为正前方的局部坐标系，编码地形、运动历史、技能冷却和回旋镖轨迹。
+2. [策略网络](boomerang/policy.hpp) 从自我对弈中学习 16 个移动方向和 32 个动作选项。在对手可能出手时增加横向移动倾向，并排除明显会落坑的路线。
+3. [方向预测](boomerang/tracking.hpp) 根据历史位置、可见速度和地形，估计沿 47 个方向出手的效果。[出手判断](boomerang/focus.hpp) 结合障碍物、命中估计和原策略，决定是否改动动作。
+4. [导航与短期推演](boomerang/tactics.hpp) 使用预计算的地图距离场，并在发现来镖时将对手的旧状态推到当前步。再用官方物理引擎检验不同应对方式，优先避开短期内的致命碰撞。
+
+训练用的价值网络可以访问模拟器的真实状态。参赛程序只读取裁判传入的合法观测。实验代码还包含可选的走位风险模型和 6 位权重格式，当前第 2 版使用两套 8 位权重。
+
+## 许可与比赛规则
+
+自写代码使用 [Apache License 2.0](LICENSE)。官方开发包和用于对打的官方 AI 保留[原项目](https://github.com/chen-006/meow-ai-arena)的许可，仓库不分发这些文件。请遵守[参赛原创规则](https://arena.meowllm.top/rank/agents.md)，不要复用本项目的参赛源码或模型权重在其他账号下排位。

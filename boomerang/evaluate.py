@@ -61,7 +61,8 @@ def main():
     parser.add_argument('--tag',default='run')
     parser.add_argument('--replays',action='store_true')
     args=parser.parse_args()
-    if not 1<=args.workers<=20:raise ValueError('workers')
+    if not 1<=args.workers<=20 or args.rounds<1:
+        parser.error('Use 1–20 workers and at least one round')
     ref=build('kit/arena.cpp','ref')
     agent=bot(args.player)
     for foe in args.foe:
