@@ -55,12 +55,17 @@ struct Policy {
     }
 };
 
+#include "tactics.hpp"
 struct Pilot {
     Board board;
+    Navigator nav;
+    Safety safety;
     Memory memory;
     Policy net;
     unsigned int seed=341;
     float moveTemp=.35f, actTemp=.25f;
+    float shootBias=0, dashBias=0, meleeBias=0;
+    bool guard=true, useNav=true;
     float random(){
         seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
         return ((seed>>9)+1.f)/8388609.f;
@@ -78,19 +83,25 @@ struct Pilot {
     }
     void init(const GameInfo& gi){
         board.init(gi.cfg,gi.M());
+        nav.init(board);
         memory.reset({float(gi.spx[1-gi.seat]),float(gi.spy[1-gi.seat])});
         seed=(unsigned int)(gi.spx[gi.seat]*2971215073u+gi.spy[gi.seat]*1000081u+341u)|1u;
         net.load();
     }
     Action decide(const Obs& o){
+        i64 start=thread_cpu_100ns();
         if(!o.me().alive)return {};
         Features f;
         alignas(64) float x[F],bias[MASK],pred[MASK];
         f.build(board,memory,o,x,bias);
         net.predict(x,pred);
         for(int i=0;i<MASK;i++)pred[i]+=bias[i];
+        pred[MOV+1]+=meleeBias;
+        for(int i=3;i<ACT;i++)pred[MOV+i]+=i<19?dashBias:shootBias;
         int m=select(pred,MOV,moveTemp),a=select(pred+MOV,ACT,actTemp);
-        return f.decode(board,o,m,a);
+        Action act=f.decode(board,o,m,a);
+        if(useNav)act=nav.guide(board,o,f,act);
+        return guard?safety.finish(board,o,f,act,start):act;
     }
 };
 } // namespace jd
