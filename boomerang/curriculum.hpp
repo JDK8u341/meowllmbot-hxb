@@ -1,7 +1,9 @@
 // Training-only opponents with different shooting thresholds and movement habits.
 // One in four matches remains pure self-play. PPO excludes all scripted rows.
 #pragma once
+#ifndef JD_TRAIN_PLAYER
 #include "features.hpp"
+#endif
 namespace jd {
 struct Style {
     int side=-1;

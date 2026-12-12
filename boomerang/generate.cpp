@@ -2,16 +2,15 @@
 #define DART_NO_MAIN
 #include <random>
 #include <fstream>
-#include "player.cpp"
+#ifndef PLAYER_FILE
+#define PLAYER_FILE "player.cpp"
+#endif
+#include PLAYER_FILE
+#include "encoded_size.hpp"
 using namespace dart;
 using namespace std;
 int main(int argc,char** argv){
     if(argc<6)return 1;
-#ifdef JD_SIX
-    const size_t alt_length=130320;
-#else
-    const size_t alt_length=171840;
-#endif
     int shard=atoi(argv[1]),workers=atoi(argv[2]),games=atoi(argv[3]);
     unsigned start=strtoul(argv[4],nullptr,10);
     vector<string> weights;

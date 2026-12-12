@@ -41,9 +41,17 @@ template<int In,int Out>
 struct Dense {
     alignas(64) float w[In][Out], b[Out];
     void init(Weights& src){
+#ifdef JD_EQUALIZE
+        bool first=src.index==0;
+        float columns[In];
+        if(first)src.read(columns,sizeof(columns));
+#endif
         float scale[Out];src.read(scale,sizeof(scale));src.read(b,sizeof(b));
         for(int i=0;i<In;++i)for(int j=0;j<Out;++j)
             w[i][j]=scale[j]*src.next();
+#ifdef JD_EQUALIZE
+        if(first)for(int i=0;i<In;i++)for(int j=0;j<Out;++j)w[i][j]*=columns[i];
+#endif
     }
     void forward(const float* input,float* output,bool act=true)const{
         std::memcpy(output,b,sizeof(b));

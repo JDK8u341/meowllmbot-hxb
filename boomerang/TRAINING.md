@@ -16,6 +16,26 @@ python3 pack.py check/policy001300.npz -o build/base.cpp --encoded build/base.b8
 
 默认两个座位都使用当前策略。加 `--variety 1` 后，每四个环境中三个给一个座位加入随机走位、出手和预判偏好。PPO 更新仅取其余座位采样的动作。`--resume check/last.pt` 可以恢复训练，`--iters` 是目标总轮数。只加载自己可信的检查点。保留模型前可在输出目录创建空文件 `halt`，当前轮训练结束时保存并退出。续训前应移走这个文件。
 
+## 用旧策略和官方 AI 陪练
+
+运行下例前，完成上面的自我对弈，确保 `check/` 里有第 400、800、1,000 和 1,300 轮的策略。固定对手池只使用自己训练的检查点。`--init_actor` 只初始化策略，价值网络和优化器从头开始。恢复整个训练状态请使用 `--resume`。每次修改 `env.cpp` 或编译宏后都要重新编译共享库。
+
+```bash
+mkdir -p build/pool
+cp check/policy000400.npz check/policy000800.npz check/policy001000.npz check/policy001300.npz build/pool/
+python3 check_league.py
+g++ -std=c++17 -O3 -march=native -fPIC -fopenmp -shared -Ikit \
+  '-DJD_TRAIN_PLAYER="player.cpp"' -DJD_ASTRA env.cpp -o env.so
+python3 train.py --threads 12 --games 1024 --seed 348 --variety 1 \
+  --league build/pool --init_actor check/policy001300.npz --out build/league \
+  --iters 2700 --save 100 --decay 2600 --mix .22 --shape .48 --ent .0045 --lr .00028
+```
+
+- `league.py` 同时计算多份历史策略，按座位替换对手的输出。旧策略数量要能整除固定对手座位数，默认 1,024 个环境有 768 个这样的座位。另有 256 个环境让两边都使用新策略。训练损失只使用新策略的动作。
+- `JD_TRAIN_PLAYER` 可以指向本仓库打包出的、含方向预测模型的 C++ 文件。当前策略自己决定是否出手，出手方向交给该文件中的固定模型调整。省去此选项时，初始对弈和训练使用普通解码器。
+- `JD_ASTRA` 在开启 `--variety 1` 时生效。每 16 个环境中有两个使用 Astra，随机选择团队终版或海选版。每个模拟环境有独立的对手状态。只在训练期间编入官方 AI。
+- 训练日志中的 `vs_rivals` 包括所有固定对手和带风格偏置的对手，`vs_astra` 只统计其中的 Astra。两者都是近期练习得分率，受自定义起点和动作采样影响。上线前要在正常初始条件下重新测评。
+
 ## 用本地对局训练方向预测
 
 ```bash
@@ -45,7 +65,7 @@ python3 pack.py check/policy001300.npz --trace build/trace.npz --risk build/risk
   --bits 6 --params 0 0 0 0 1 .60 .14 0 20 12 8 -o build/experiment.cpp
 ```
 
-`generate.py` 用本仓库的 `player.cpp` 作为运行框架并替换策略权重，可以传入多个 `.b85` 文件。权重位数须与运行框架一致。`risk_labels.hpp` 对短期内可能出现的来镖，分别模拟 16 个方向的走路、冲刺和边走边出手。该模型只用于实验。
+`generate.py` 默认用本仓库的 `player.cpp` 作为运行框架并替换策略权重，可以传入多个 `.b85` 文件。用 `--player build/experiment.cpp` 更换框架时，要保证打包 `.b85` 和框架的 `--bits`、`--equalize` 设置相同。`risk_labels.hpp` 对短期内可能出现的来镖，分别模拟 16 个方向的走路、冲刺和边走边出手。该模型只用于实验。
 
 ## 验证与筛选
 
@@ -55,10 +75,11 @@ python3 sweep.py build/candidate.cpp --opp 1 2 player.cpp --rounds 8 --tag grid
 python3 evaluate.py build/candidate.cpp player.cpp o1 o2 --seed 618341 --rounds 20 --tag verify --workers 3
 ```
 
+- `check_league.py` 分别运行固定策略池和独立的全精度参考模型，校验历史策略分配和所有学习座位的输出。
 - `check_networks.py` 用确定的合成权重，在 NumPy 和 C++ 中分别计算同一批量化网络的输出，检查 8 位和 6 位数据格式。
 - `sweep.py` 与 `duel.cpp` 在同一个进程内运行两方。它适合快速选参数，无法独立测量对局的 CPU、内存和超时。`--opp` 支持两版 Astra 的编号及本项目其他带 `jd::Pilot` 的 C++ 文件。
 - `evaluate.py` 按开发包编译参数启动独立裁判进程，保留换边成对的样本来估计抽样误差。每轮 12 局。使用新的种子复测后再比较结果。
-- `pack.py` 对权重按输出通道量化，保留浮点偏置和缩放因子，生成只依赖 `dart.hpp` 和标准库的源码。`--encoded` 可另存供本地批量对局使用的策略权重。
+- `pack.py` 对权重按输出通道量化，保留浮点偏置和缩放因子，生成只依赖 `dart.hpp` 和标准库的源码。`--equalize` 为每个模型首层的每个输入额外存储一个缩放因子，以降低不同量级的输入共享一个量化范围时的精度损失。使用三个模型时会多占约 3,800 个字符。`--encoded` 可另存供本地批量对局使用的策略权重。
 
 ### 打包参数顺序
 

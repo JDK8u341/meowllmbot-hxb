@@ -1,9 +1,16 @@
 // Vectorized self-play on the official simulator. One game per environment.
 // Even rows are seat 0, odd rows seat 1. Decisions use Game::observe only.
 #define DART_NO_MAIN
+#ifdef JD_TRAIN_PLAYER
+#include JD_TRAIN_PLAYER
+#else
 #include "features.hpp"
+#endif
 #include "curriculum.hpp"
 #include <omp.h>
+#ifdef JD_ASTRA
+#include "practice.hpp"
+#endif
 #include <fstream>
 #include <random>
 #include <atomic>
@@ -16,6 +23,10 @@ struct MapInfo {
     std::vector<XY> starts;
 };
 Config cfg;
+#ifdef JD_TRAIN_PLAYER
+// Optional fixed direction predictor. The policy still selects when to throw.
+Focus fixed_focus;
+#endif
 MapInfo maps[6];
 const char* names[6]={"twinlakes","yinyang","icefloes","skybridge","ruins","stonecircle"};
 struct Env {
@@ -26,6 +37,9 @@ struct Env {
     Game g;
     int mid;
     Style style;
+#ifdef JD_ASTRA
+    std::unique_ptr<practice::Rival> rival;
+#endif
     float last, mix=.35f;
     const Board& board()const{return maps[mid].board;}
     float rand01(){return (rng()>>8)*(1.f/16777216);}
@@ -63,6 +77,9 @@ struct Env {
             }
         }
         for(int i=0;i<2;i++)mem[i].reset(pos(g.p[1-i]));
+#ifdef JD_ASTRA
+        if(rival)rival->reset(g,style.side,rng()%2==0);
+#endif
         last=potential(0)-potential(1);
     }
     void encode(float* in){
@@ -78,7 +95,19 @@ struct Env {
         Action act[2];int kinds[2]{};
         for(int i=0;i<2;i++){
             act[i]=f[i].decode(board(),o[i],a[2*i],a[2*i+1]);
+#ifdef JD_TRAIN_PLAYER
+            if(style.side==i && style.lead<3){
+                style.aimAt(board(),o[i],f[i],act[i]);
+            }else if(act[i].act==A_THROW || style.side==i){
+                const float tune[]={0,0,0,0,1,style.side==i?.52f:1.f,style.side==i?.14f:0.f,0};
+                act[i]=fixed_focus.adjust(board(),mem[i],o[i],f[i],a[2*i],act[i],tune);
+            }
+#else
             if(style.side==i)style.aimAt(board(),o[i],f[i],act[i]);
+#endif
+#ifdef JD_ASTRA
+            if(i==style.side&&rival)act[i]=rival->act(o[i]);
+#endif
             kinds[i]=act[i].act;
             st[10+kinds[i]]++;
         }
@@ -101,6 +130,13 @@ struct Env {
                 st[18]+=p.n_pick;
             }
             r+=g.winner==0?1.f:g.winner==1?-1.f:0.f;
+            if(style.side>=0){
+                st[19]+=g.winner<0?.5f:float(g.winner!=style.side);
+                st[20]++;
+#ifdef JD_ASTRA
+                if(rival){st[21]+=g.winner<0?.5f:float(g.winner!=style.side);st[22]++;}
+#endif
+            }
             if(g.winner==-1)cost=g.t>=g.cf.steps?.2f:.03f;
             reset();
         }
@@ -109,10 +145,14 @@ struct Env {
     }
 };
 std::vector<Env> envs;
-constexpr int stat_size=20;
+constexpr int stat_size=23;
 int threads=1;
 }
+extern "C" int stat_count(){return stat_size;}
 extern "C" int init_env(int count,int nt,int seed, float mix, float* start, int variety){
+#ifdef JD_TRAIN_PLAYER
+    fixed_focus.load();
+#endif
     threads=nt;
     omp_set_dynamic(0);
     for(int m=0;m<6;m++){
@@ -130,12 +170,17 @@ extern "C" int init_env(int count,int nt,int seed, float mix, float* start, int 
         }
         if(a.starts.empty())return -2;
     }
-    envs.resize(count);
+    envs.clear();envs.resize(count);
     #pragma omp parallel for num_threads(nt) schedule(static)
     for(int i=0;i<count;i++){
         envs[i].rng.seed(seed+i*619);
         constexpr int side[4]={1,0,1,-1};
         envs[i].style.side=variety?side[i%4]:-1;
+#ifdef JD_ASTRA
+        // 1/8 of all environments, alternating which seat is controlled by the rival.
+        if(variety && (i%16==0 || i%16==9))
+            envs[i].rival=std::make_unique<practice::Rival>();
+#endif
         envs[i].mix=mix;envs[i].reset();
         envs[i].encode(start+2*i*(F+V+MASK));
     }
@@ -146,7 +191,11 @@ extern "C" void rollout(const int* a,float* next,float* out,float* stats,float s
     #pragma omp parallel num_threads(threads)
     {
         float st[stat_size]{};
+#ifdef JD_ASTRA
+        #pragma omp for schedule(dynamic,2)
+#else
         #pragma omp for schedule(static)
+#endif
         for(int i=0;i<count;i++){
             auto& e=envs[i];e.mix=mix;
             e.step(a+4*i,out+4*i,st,shaping);
@@ -161,7 +210,7 @@ int main(int argc,char** argv){
     int n=argc>1?atoi(argv[1]):512;
     std::vector<float>x(2*n*(F+V+MASK)),r(4*n);
     std::vector<int>a(4*n);
-    float stats[20]{};
+    float stats[stat_size]{};
     if(init_env(n,argc>2?atoi(argv[2]):6,129,.5f,x.data(),1)<0)return 1;
     auto t=std::chrono::steady_clock::now();
     std::mt19937 gen(3);

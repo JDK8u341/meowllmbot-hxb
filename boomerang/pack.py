@@ -3,23 +3,30 @@ import argparse, base64, hashlib, math, re
 from pathlib import Path
 import numpy as np
 
-def quantize(p, layers, bits=8):
+def quantize(p, layers, bits=8, equalize=False):
     pieces=[]
     rms=[]
     for i,(a,b) in enumerate(zip(layers,layers[1:])):
         w=p[f'{2*i}.weight'].astype('f')
         bias=p[f'{2*i}.bias'].astype('<f4')
         assert w.shape==(b,a) and np.isfinite(w).all() and np.isfinite(bias).all()
+        columns=np.ones(a,dtype='<f4')
+        if equalize and i==0:
+            # A few input features have much larger learned weights. Give those
+            # columns more range without losing resolution on all other inputs.
+            columns=(np.abs(w).max(axis=0).clip(1e-8)**.8).astype('<f4')
+            pieces.append(columns.tobytes())
+            w=w/columns
         top=(1<<(bits-1))-1
         scale=(np.abs(w).max(axis=1).clip(1e-10)/top).astype('<f4')
         if bits==6:
             # Optimize the per-output clipping range before packing 4 weights per 3 bytes.
             scales=scale[:,None,None]*np.linspace(.83,1.005,16,dtype=np.float32)[None,:,None]
             q0=np.rint(w[:,None]/scales).clip(-top-1,top)
-            best=np.mean((w[:,None]-scales*q0)**2,axis=2).argmin(axis=1)
+            best=np.mean(((w[:,None]-scales*q0)*columns)**2,axis=2).argmin(axis=1)
             scale=scales[np.arange(len(w)),best,0].astype('<f4')
         q=np.rint(w/scale[:,None]).clip(-top-1,top).astype(np.int8)
-        rms.append(float(np.sqrt(np.mean((q*scale[:,None]-w)**2)/np.mean(w**2))))
+        rms.append(float(np.sqrt(np.mean(((q*scale[:,None]-w)*columns)**2)/np.mean((w*columns)**2))))
         encoded=q.T.copy()
         if bits==6:
             z=(encoded.reshape(-1,4)+32).astype(np.uint32)
@@ -29,9 +36,9 @@ def quantize(p, layers, bits=8):
     assert max(rms)<(.07 if bits==6 else .03), rms
     return b''.join(pieces)
 
-def encode(path,layers,bits=8):
+def encode(path,layers,bits=8,equalize=False):
     with np.load(path) as p:
-        payload=quantize(p,layers,bits)
+        payload=quantize(p,layers,bits,equalize)
     assert len(payload)%4==0
     # Avoid trigraph diagnostics in the contest compiler.
     return base64.b85encode(payload).decode().replace('?',':')
@@ -49,6 +56,7 @@ def main():
     ap.add_argument('--trace',help='optional 47-direction prediction head')
     ap.add_argument('--risk',help='optional movement risk model')
     ap.add_argument('--bits',type=int,choices=(6,8),default=8)
+    ap.add_argument('--equalize',action='store_true',help='also store first-layer input scales')
     ap.add_argument('--params',nargs='+',type=float,default=[])
     ap.add_argument('--temperatures',nargs=2,type=float,metavar=('MOVE','ACT'),
                     help='movement and action sampling temperatures (zero for greedy)')
@@ -61,22 +69,23 @@ def main():
         ap.error('Expected up to 16 parameters and finite float32 values')
     if a.temperatures and min(a.temperatures)<0:
         ap.error('Temperatures must be nonnegative')
-    encoded=encode(a.weights,[320,192,192,144,48],a.bits)
+    encoded=encode(a.weights,[320,192,192,144,48],a.bits,a.equalize)
     if a.encoded:Path(a.encoded).write_bytes(encoded.encode('ascii'))
     cpp=read('policy').replace('#include "features.hpp"',read('features'))
     cpp=cpp.replace('#include "tactics.hpp"',read('tactics')).replace('/*$WEIGHTS$*/',wrap(encoded))
     if a.trace:
         tracking=read('tracking').replace('#include "features.hpp"','')
-        focus=read('focus').replace('/*$FOCUS$*/',wrap(encode(a.trace,[192,96,96,48],a.bits)))
+        focus=read('focus').replace('/*$FOCUS$*/',wrap(encode(a.trace,[192,96,96,48],a.bits,a.equalize)))
         cpp='#define JD_TRACE\n'+cpp.replace('#include "tracking.hpp"',tracking).replace('#include "focus.hpp"',focus)
     else:
         cpp=re.sub(r'#ifdef JD_TRACE\n.*?#endif\n','',cpp,flags=re.S)
     if a.risk:
         risk=read('risk').replace('#include "features.hpp"','')
-        net=read('shelter').replace('/*$SHELTER$*/',wrap(encode(a.risk,[240,112,112,48],a.bits)))
+        net=read('shelter').replace('/*$SHELTER$*/',wrap(encode(a.risk,[240,112,112,48],a.bits,a.equalize)))
         cpp='#define JD_RISK\n'+cpp.replace('#include "risk.hpp"',risk).replace('#include "shelter.hpp"',net)
     else:
         cpp=re.sub(r'#ifdef JD_RISK\n.*?#endif\n','',cpp,flags=re.S)
+    if a.equalize:cpp='#define JD_EQUALIZE\n'+cpp
     if a.bits==6:cpp='#define JD_SIX\n'+cpp
     params=','.join(f'{x}f' for x in a.params)
     cpp=cpp.replace('float tune[16]={};','float tune[16]={'+params+'};')

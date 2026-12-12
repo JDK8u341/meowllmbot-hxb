@@ -46,10 +46,13 @@ int main(){
 }
 '''
 
-def infer(x,params,widths,bits):
-    payload=quantize(params,widths,bits)
+def infer(x,params,widths,bits,equalize):
+    payload=quantize(params,widths,bits,equalize)
     off=0
     v=x[:,:widths[0]]
+    if equalize:
+        v=v*np.frombuffer(payload,dtype='<f4',count=widths[0])
+        off+=widths[0]*4
     for i,(n,m) in enumerate(zip(widths,widths[1:])):
         scale,bias=np.frombuffer(payload,dtype='<f4',count=2*m,offset=off).reshape(2,m)
         off+=8*m
@@ -68,13 +71,14 @@ def infer(x,params,widths,bits):
     assert off==len(payload)
     return v
 
-def run(root,bits):
+def run(root,bits,equalize):
     rng=np.random.default_rng(1000+bits)
     x=rng.standard_normal((16,320)).astype('f')
     models=['policy','trace']+(['risk'] if bits==6 else [])
     cpp=root/'packaged.cpp'
     command=[sys.executable,'pack.py',str(root/'policy.npz'),'--bits',str(bits),'-o',str(cpp)]
     command.extend('--temperatures .2 .5 --biases -.5 2 0 --params 0 0 0 6 1'.split())
+    if equalize:command.append('--equalize')
     expected=[]
     for name in models:
         dims=CONFIGS[name]
@@ -85,7 +89,7 @@ def run(root,bits):
         path=root/(name+'.npz')
         np.savez(path,**data)
         if name!='policy':command.extend(['--'+name,str(path)])
-        expected.append(infer(x,data,dims,bits))
+        expected.append(infer(x,data,dims,bits,equalize))
     subprocess.run(command,check=True)
     runner=root/'check.cpp'
     runner.write_text(HARNESS)
@@ -95,8 +99,9 @@ def run(root,bits):
     result=np.frombuffer(raw.stdout,dtype='f').reshape(len(x),len(models),48)
     ref=np.stack(expected,axis=1)
     np.testing.assert_allclose(result,ref,rtol=.0001,atol=.00001)
-    print(bits,'bits, maximum logit error',float(abs(result-ref).max()))
+    print(bits,'bits, equalization',equalize,'maximum logit error',float(abs(result-ref).max()))
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='jdk-nets-') as temp:
-        for bits in [8,6]:run(Path(temp),bits)
+        for bits in [8,6]:
+            for equalize in (False,True):run(Path(temp),bits,equalize)

@@ -3,13 +3,10 @@
 #include <bits/stdc++.h>
 #include "dart.hpp"
 #include PLAYER_FILE
-#ifdef JD_SIX
-constexpr size_t alt_length=130320;
-#else
-constexpr size_t alt_length=171840;
-#endif
+#include "encoded_size.hpp"
 #ifdef JD_MIRROR
 #undef JD_SIX
+#undef JD_EQUALIZE
 #undef JD_TRACE
 #undef JD_RISK
 #endif

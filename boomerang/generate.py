@@ -5,6 +5,7 @@ import argparse, subprocess, concurrent.futures, gzip, shutil
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('weights',nargs='+',type=Path)
+    ap.add_argument('--player',type=Path,default=Path('player.cpp'),help='packaged player providing the inference code')
     ap.add_argument('--games',default=8000,type=int)
     ap.add_argument('--workers',default=5,type=int)
     ap.add_argument('--seed',default=92467,type=int)
@@ -15,7 +16,8 @@ def main():
     args.workers=min(args.workers,args.games)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     Path('build').mkdir(exist_ok=True)
-    subprocess.run(['g++','-std=c++17','-Ikit','-O3','-march=native','generate.cpp','-o','build/generate'],check=True)
+    subprocess.run(['g++','-std=c++17','-Ikit','-O3','-march=native',
+                    f'-DPLAYER_FILE="{args.player.resolve(strict=True)}"','generate.cpp','-o','build/generate'],check=True)
     def shard(i):
         cmd=['build/generate',str(i),str(args.workers),str(args.games),str(args.seed),*map(str,args.weights)]
         tmp=Path(str(args.output)+'.part'+str(i))

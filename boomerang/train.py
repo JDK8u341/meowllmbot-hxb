@@ -10,7 +10,7 @@ def options():
     for name, default in dict(seed=341, games=1024, threads=8, iters=12000,
             horizon=64, mb=8192, epochs=3, save=100, gamma=.997,
             lam=.96, lr=.00048, ent=.004, mix=.45, decay=4500, shape=.9,
-            resume='', out='check', log=10, hours=3.0, variety=0).items():
+            resume='', out='check', log=10, hours=3.0, variety=0, league='', init_actor='').items():
         ap.add_argument('--'+name, type=type(default), default=default)
     return ap.parse_args()
 
@@ -50,7 +50,8 @@ def run(args):
     pc=torch.empty((B,D),pin_memory=True)
     pa=torch.empty((B,2),dtype=torch.int32,pin_memory=True)
     pr=torch.empty((T,B,2),pin_memory=True)
-    stats=np.zeros(20,np.float32)
+    stats=np.zeros(lib.stat_count(),np.float32)
+    if len(stats)!=23:raise ValueError('Recompile env.so with the current headers')
     assert lib.init_env(args.games,args.threads,args.seed,args.mix,pc.data_ptr(),args.variety)==D
     learn=torch.arange(N,device=device)
     if args.variety:
@@ -58,6 +59,11 @@ def run(args):
         # Matches train against varied rivals. Keep the sampled actions of learning seats only.
         learn=learn.view(-1,8)[:,[0,3,4,6,7]].flatten()
         assert learn.numel()%args.mb==0
+    league=None
+    if args.league:
+        if not args.variety:raise ValueError('--league requires --variety 1')
+        from league import League
+        league=League(args.league,args.games,device)
     actor=model([F,192,192,144,M+A],.03).to(device)
     critic=model([F+V,256,256,192,1],.5).to(device)
     pars=list(actor.parameters())+list(critic.parameters())
@@ -67,6 +73,10 @@ def run(args):
         ck=torch.load(args.resume,map_location=device,weights_only=False)
         actor.load_state_dict(ck['actor']);critic.load_state_dict(ck['critic'])
         opt.load_state_dict(ck['opt']);first=ck['i']
+    if args.init_actor:
+        if args.resume:raise ValueError('Use --init_actor to start fresh or --resume to continue')
+        with np.load(args.init_actor,allow_pickle=False) as data:
+            actor.load_state_dict({k:torch.from_numpy(data[k]) for k in data.files})
     def save(i):
         torch.save({'actor':actor.state_dict(),'critic':critic.state_dict(),'opt':opt.state_dict(),'i':i},
                     out/'work.tmp')
@@ -81,9 +91,10 @@ def run(args):
     rd=torch.empty_like(pr,device=device)
     px=torch.empty((B,D),device=device)
     rows=torch.arange(B,device=device)
-    def policy(net,z):
+    def policy(net,z,opponents=None):
         with torch.autocast('cuda',dtype=torch.bfloat16,cache_enabled=False):
             logits=net(z[:,:F]).float()+z[:,F+V:]
+        if opponents is not None:opponents.replace(z,logits)
         return logits[:,:M],logits[:,M:]
     def value(z):
         with torch.autocast('cuda',dtype=torch.bfloat16,cache_enabled=False):
@@ -95,7 +106,7 @@ def run(args):
 
     @torch.no_grad()
     def sample():
-        m,a=policy(actor,px)
+        m,a=policy(actor,px,league)
         lp1=m.log_softmax(-1);lp2=a.log_softmax(-1)
         noise=torch.empty((B,M+A),device=device).exponential_().log_()
         idx=torch.stack(((m-noise[:,:M]).argmax(-1),(a-noise[:,M:]).argmax(-1)),dim=1)
@@ -177,7 +188,8 @@ def run(args):
             met=torch.stack(metrics).mean(0).tolist()
             now=time.monotonic()
             completed=max(1.,stats[0])
-            obj=dict(i=i,steps=i*N,rate=round(nsteps/(now-t0)),avglen=stats[1]/completed,
+            obj=dict(i=i,steps=i*N,rate=round(nsteps/(now-t0)),vs_rivals=stats[19]/max(1.,stats[20]),
+                     vs_astra=stats[21]/max(1.,stats[22]),astra_games=stats[22],avglen=stats[1]/completed,
                      w=stats[2]/completed,draw=1-(stats[2]+stats[3])/completed,
                      dart=stats[4]/completed,slash=stats[5]/completed,fall=stats[7]/completed,
                      block=stats[8]/completed,clash=stats[9]*.5/completed,kick=stats[15]/completed,
