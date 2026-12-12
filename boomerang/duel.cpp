@@ -24,7 +24,18 @@ int main(int argc,char**argv){
     }
     int id;float mt,at,shoot,dash,melee;int guard,nav;
     Config c;
-    while(cin>>id>>mt>>at>>shoot>>dash>>melee>>guard>>nav){
+    string line;
+    while(getline(cin,line)){
+        istringstream spec(line);
+        if(!(spec>>id>>mt>>at>>shoot>>dash>>melee>>guard>>nav))return 4;
+        string file="-",alt;
+        if(spec>>file && file!="-"){
+            ifstream data(file);
+            if(!(data>>alt)||alt.size()%5)return 5;
+        }
+        vector<float> tuning;
+        for(float v;spec>>v;)tuning.push_back(v);
+        if(tuning.size()>16)return 6;
         for(int i=pos;i<n*12;i+=stride){
             int us=i%2,idx=(i/2)%6;
             SplitMix64 rng(23771ULL*(i/2)+start);
@@ -32,7 +43,8 @@ int main(int argc,char**argv){
             auto pilot=make_unique<jd::Pilot>();
             auto gi=g.info_for(us,10,1000);auto gj=g.info_for(1-us,10,1000);
             current_info()=&gi;
-            pilot->init(gi);
+            pilot->init(gi,alt.empty()?nullptr:alt.c_str());
+            copy(tuning.begin(),tuning.end(),pilot->tune);
             pilot->moveTemp=mt;pilot->actTemp=at;
             pilot->shootBias=shoot;pilot->dashBias=dash;pilot->meleeBias=melee;
             pilot->guard=guard;pilot->useNav=nav;

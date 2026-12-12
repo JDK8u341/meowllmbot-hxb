@@ -2,6 +2,7 @@
 // Even rows are seat 0, odd rows seat 1. Decisions use Game::observe only.
 #define DART_NO_MAIN
 #include "features.hpp"
+#include "curriculum.hpp"
 #include <omp.h>
 #include <fstream>
 #include <random>
@@ -24,6 +25,7 @@ struct Env {
     Obs o[2];
     Game g;
     int mid;
+    Style style;
     float last, mix=.35f;
     const Board& board()const{return maps[mid].board;}
     float rand01(){return (rng()>>8)*(1.f/16777216);}
@@ -42,6 +44,7 @@ struct Env {
         return value;
     }
     void reset(){
+        style.reset(rng);
         mid=rng()%6;
         auto& entry=maps[mid];
         g=Game(cfg,entry.map,false,rng());
@@ -68,12 +71,14 @@ struct Env {
             float* x=in+k*(F+V+MASK);
             f[k].build(board(),mem[k],o[k],x,x+F+V);
             f[k].critic(g,k,x+F);
+            if(k==style.side)style.change(board(),o[k],f[k],x+F+V);
         }
     }
     void step(const int* a, float* out, float* st, float shaping){
         Action act[2];int kinds[2]{};
         for(int i=0;i<2;i++){
             act[i]=f[i].decode(board(),o[i],a[2*i],a[2*i+1]);
+            if(style.side==i)style.aimAt(board(),o[i],f[i],act[i]);
             kinds[i]=act[i].act;
             st[10+kinds[i]]++;
         }
@@ -107,7 +112,7 @@ std::vector<Env> envs;
 constexpr int stat_size=20;
 int threads=1;
 }
-extern "C" int init_env(int count,int nt,int seed, float mix, float* start){
+extern "C" int init_env(int count,int nt,int seed, float mix, float* start, int variety){
     threads=nt;
     omp_set_dynamic(0);
     for(int m=0;m<6;m++){
@@ -129,6 +134,8 @@ extern "C" int init_env(int count,int nt,int seed, float mix, float* start){
     #pragma omp parallel for num_threads(nt) schedule(static)
     for(int i=0;i<count;i++){
         envs[i].rng.seed(seed+i*619);
+        constexpr int side[4]={1,0,1,-1};
+        envs[i].style.side=variety?side[i%4]:-1;
         envs[i].mix=mix;envs[i].reset();
         envs[i].encode(start+2*i*(F+V+MASK));
     }
@@ -155,7 +162,7 @@ int main(int argc,char** argv){
     std::vector<float>x(2*n*(F+V+MASK)),r(4*n);
     std::vector<int>a(4*n);
     float stats[20]{};
-    if(init_env(n,argc>2?atoi(argv[2]):6,129,.5f,x.data())<0)return 1;
+    if(init_env(n,argc>2?atoi(argv[2]):6,129,.5f,x.data(),1)<0)return 1;
     auto t=std::chrono::steady_clock::now();
     std::mt19937 gen(3);
     for(int i=0;i<300;i++){

@@ -1,5 +1,8 @@
 // JDK8u341 : CPU policy for boomerang-1v1.
 #include "features.hpp"
+#ifdef JD_TRACE
+#include "tracking.hpp"
+#endif
 namespace jd {
 struct Weights {
     std::vector<unsigned char> buf;
@@ -42,8 +45,8 @@ struct Policy {
     Dense<192,192> fc1;
     Dense<192,144> fc2;
     Dense<144,MASK> fc3;
-    void load(){
-        Weights src(
+    void load(const char* alternate=nullptr){
+        Weights src(alternate?alternate:
 /*$WEIGHTS$*/
         );
         fc0.init(src);fc1.init(src);fc2.init(src);fc3.init(src);
@@ -56,7 +59,13 @@ struct Policy {
 };
 
 #include "tactics.hpp"
+#ifdef JD_TRACE
+#include "focus.hpp"
+#endif
 struct Pilot {
+#ifdef JD_TRACE
+    Focus focus;
+#endif
     Board board;
     Navigator nav;
     Safety safety;
@@ -65,6 +74,7 @@ struct Pilot {
     unsigned int seed=341;
     float moveTemp=.35f, actTemp=.25f;
     float shootBias=0, dashBias=0, meleeBias=0;
+    float tune[16]={};
     bool guard=true, useNav=true;
     float random(){
         seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
@@ -81,12 +91,15 @@ struct Pilot {
         }
         return best;
     }
-    void init(const GameInfo& gi){
+    void init(const GameInfo& gi,const char* alternate=nullptr){
         board.init(gi.cfg,gi.M());
         nav.init(board);
         memory.reset({float(gi.spx[1-gi.seat]),float(gi.spy[1-gi.seat])});
         seed=(unsigned int)(gi.spx[gi.seat]*2971215073u+gi.spy[gi.seat]*1000081u+341u)|1u;
-        net.load();
+        net.load(alternate);
+#ifdef JD_TRACE
+        focus.load();
+#endif
     }
     Action decide(const Obs& o){
         i64 start=thread_cpu_100ns();
@@ -98,8 +111,12 @@ struct Pilot {
         for(int i=0;i<MASK;i++)pred[i]+=bias[i];
         pred[MOV+1]+=meleeBias;
         for(int i=3;i<ACT;i++)pred[MOV+i]+=i<19?dashBias:shootBias;
+        EarlyGame::priors(board,memory,o,f,pred,tune);
         int m=select(pred,MOV,moveTemp),a=select(pred+MOV,ACT,actTemp);
         Action act=f.decode(board,o,m,a);
+#ifdef JD_TRACE
+        act=focus.adjust(board,memory,o,f,m,act,tune);
+#endif
         if(useNav)act=nav.guide(board,o,f,act);
         return guard?safety.finish(board,o,f,act,start):act;
     }

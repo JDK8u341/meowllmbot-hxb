@@ -10,7 +10,7 @@ def options():
     for name, default in dict(seed=341, games=1024, threads=8, iters=12000,
             horizon=64, mb=8192, epochs=3, save=100, gamma=.997,
             lam=.96, lr=.00048, ent=.004, mix=.45, decay=4500, shape=.9,
-            resume='', out='check', log=10, hours=3.0).items():
+            resume='', out='check', log=10, hours=3.0, variety=0).items():
         ap.add_argument('--'+name, type=type(default), default=default)
     return ap.parse_args()
 
@@ -42,7 +42,7 @@ def run(args):
     print(args,torch.__version__,torch.cuda.get_device_name(),flush=True)
     out=Path(args.out);out.mkdir(exist_ok=True)
     lib=C.CDLL('./env.so')
-    lib.init_env.argtypes=[C.c_int,C.c_int,C.c_int,C.c_float,C.c_void_p]
+    lib.init_env.argtypes=[C.c_int,C.c_int,C.c_int,C.c_float,C.c_void_p,C.c_int]
     lib.rollout.argtypes=[C.c_void_p]*4+[C.c_float]*2
     lib.rollout.restype=None
     B=args.games*2; T=args.horizon; N=B*T
@@ -51,7 +51,13 @@ def run(args):
     pa=torch.empty((B,2),dtype=torch.int32,pin_memory=True)
     pr=torch.empty((T,B,2),pin_memory=True)
     stats=np.zeros(20,np.float32)
-    assert lib.init_env(args.games,args.threads,args.seed,args.mix,pc.data_ptr())==D
+    assert lib.init_env(args.games,args.threads,args.seed,args.mix,pc.data_ptr(),args.variety)==D
+    learn=torch.arange(N,device=device)
+    if args.variety:
+        assert args.games%4==0
+        # Matches train against varied rivals. Keep the sampled actions of learning seats only.
+        learn=learn.view(-1,8)[:,[0,3,4,6,7]].flatten()
+        assert learn.numel()%args.mb==0
     actor=model([F,192,192,144,M+A],.03).to(device)
     critic=model([F+V,256,256,192,1],.5).to(device)
     pars=list(actor.parameters())+list(critic.parameters())
@@ -141,11 +147,12 @@ def run(args):
             val[-1].copy_(value(px))
             gg.replay()
             targets=(adv+val[:-1]).reshape(N)
-            norm=((adv-adv.mean())/adv.std().clamp_min(.08)).reshape(N)
+            chosen=adv.reshape(N)[learn]
+            norm=((adv-chosen.mean())/chosen.std().clamp_min(.08)).reshape(N)
             xf=x.view(N,D);idxf=actions.view(N,2).long();old=logp.view(N)
         metrics=[]
         for _ in range(args.epochs):
-            for ids in torch.randperm(N,device=device).split(args.mb):
+            for ids in learn[torch.randperm(learn.numel(),device=device)].split(args.mb):
                 z=xf.index_select(0,ids)
                 idx=idxf.index_select(0,ids)
                 m,a=policy(actor,z)

@@ -218,3 +218,57 @@ struct Safety {
         return final;
     }
 };
+
+// At midrange a projectile can reach us before the throw appears in our observation.
+// Try to leave the lanes a rival could aim at using *their* delayed view of us.
+struct EarlyGame {
+    static void priors(const Board& b,const Memory& mem,const Obs& o,const Features& f,
+                       float* logits,const float* tune){
+        const auto& p=o.me();const auto& q=o.p[o.seat^1];
+        if(!movable(p)||!q.vis||f.dist>7400)return;
+        bool hand=o.d[o.seat^1].st==D_HAND;
+        float reach=(f.target-f.me).len();
+        bool line=!wall_between(b.at(o.t),p.x,p.y,rnd(f.target.x),rnd(f.target.y));
+        if((tune[0]||tune[3])&&hand&&q.st!=S_THROW&&o.t>=4){
+            XY lanes[9];
+            for(int i=0;i<3;++i){
+                const auto& old=mem.rec[(o.t-min<int>(o.t,4+2*i))&15];
+                for(int j=0;j<3;j++){
+                    XY guess=old.us+old.speed*(j*3.f);
+                    lanes[i*3+j]=(guess-f.target).unit().left();
+                }
+            }
+            const auto& c=*b.c;
+            float amp=tune[0]*(line?1.f:.36f)*clip((7000-reach)*.00067f,.15f,1.f);
+            for(int i=0;i<MOV;i++){
+                XY u=f.axis.rotate(dir(i));
+                i64 x=p.x,y=p.y,vx=p.vx,vy=p.vy;
+                float value=0;
+                for(int t=0;t<4;t++){
+                    i64 dx=rnd(u.x*c.run_v)-vx,dy=rnd(u.y*c.run_v)-vy;
+                    cap_len(dx,dy,c.acc);vx+=dx;vy+=dy;
+                    move_body(b.at(o.t+t),c.body_r,x,y,vx,vy);
+                    if(b.pit(o.t+t,x,y)){
+                        value-=t==0?2.f:.7f/(1+t);
+                        break;
+                    }
+                    if(t==1||t==3){
+                        XY end={float(x)-f.target.x,float(y)-f.target.y};
+                        float prob=0;
+                        for(auto n:lanes){
+                            float d=std::abs(n.dot(end));
+                            prob+=clip((1380.f-d)/1120.f,0,1);
+                        }
+                        value-=prob*(1.f/13.f);
+                        value+=vel(p).unit().dot(u)*.037f;
+                    }
+                }
+                logits[i]+=value*amp+tune[3]*std::abs(dir(i).y);
+            }
+        }
+        if(canAct(p)&&o.my_dart().st==D_HAND){
+            float fire=tune[1]*clip((5050-reach)*.0009f,0,1)*(line?1.f:.15f);
+            for(int i=19;i<ACT;i++)logits[MOV+i]+=fire-tune[2]*std::abs(i-25);
+        }
+    }
+};
