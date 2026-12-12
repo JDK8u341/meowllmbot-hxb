@@ -189,7 +189,7 @@ def run(args):
             now=time.monotonic()
             completed=max(1.,stats[0])
             obj=dict(i=i,steps=i*N,rate=round(nsteps/(now-t0)),vs_rivals=stats[19]/max(1.,stats[20]),
-                     vs_astra=stats[21]/max(1.,stats[22]),astra_games=stats[22],avglen=stats[1]/completed,
+                     vs_official=stats[21]/max(1.,stats[22]),official_games=stats[22],avglen=stats[1]/completed,
                      w=stats[2]/completed,draw=1-(stats[2]+stats[3])/completed,
                      dart=stats[4]/completed,slash=stats[5]/completed,fall=stats[7]/completed,
                      block=stats[8]/completed,clash=stats[9]*.5/completed,kick=stats[15]/completed,

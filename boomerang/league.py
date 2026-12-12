@@ -13,7 +13,8 @@ class League:
         # Match Env::style.side and train.py's learning-seat mask.
         rows = torch.arange(2 * games).view(-1, 8)[:, [1, 2, 5]].flatten()
         # Interleave models across both seats and style variants.
-        self.rows = rows.reshape(-1, len(paths)).T.flatten().to(device)
+        generator = torch.Generator().manual_seed(341)
+        self.rows = rows[torch.randperm(len(rows), generator=generator)].to(device)
         self.n = len(paths)
         self.groups = []
         models = []

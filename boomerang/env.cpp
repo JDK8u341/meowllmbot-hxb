@@ -1,6 +1,12 @@
 // Vectorized self-play on the official simulator. One game per environment.
 // Even rows are seat 0, odd rows seat 1. Decisions use Game::observe only.
 #define DART_NO_MAIN
+#if defined(JD_ROSTER) && !defined(JD_ASTRA)
+#define JD_ASTRA
+#endif
+#if defined(JD_TRAIN_SAFETY) && !defined(JD_TRAIN_PLAYER)
+#error JD_TRAIN_SAFETY requires a packaged player with the tactics code
+#endif
 #ifdef JD_TRAIN_PLAYER
 #include JD_TRAIN_PLAYER
 #else
@@ -37,6 +43,10 @@ struct Env {
     Game g;
     int mid;
     Style style;
+#ifdef JD_TRAIN_SAFETY
+    Safety safety[2];
+    GameInfo info[2];
+#endif
 #ifdef JD_ASTRA
     std::unique_ptr<practice::Rival> rival;
 #endif
@@ -78,7 +88,10 @@ struct Env {
         }
         for(int i=0;i<2;i++)mem[i].reset(pos(g.p[1-i]));
 #ifdef JD_ASTRA
-        if(rival)rival->reset(g,style.side,rng()%2==0);
+        if(rival)rival->reset(g,style.side,rng()%practice::count);
+#endif
+#ifdef JD_TRAIN_SAFETY
+        for(int i=0;i<2;++i)info[i]=g.info_for(i,10,1000);
 #endif
         last=potential(0)-potential(1);
     }
@@ -106,7 +119,18 @@ struct Env {
             if(style.side==i)style.aimAt(board(),o[i],f[i],act[i]);
 #endif
 #ifdef JD_ASTRA
-            if(i==style.side&&rival)act[i]=rival->act(o[i]);
+            if(i==style.side&&rival){
+                act[i]=rival->act(o[i]);
+                kinds[i]=act[i].act;st[10+kinds[i]]++;
+                continue;
+            }
+#endif
+#ifdef JD_TRAIN_SAFETY
+            // Only the final action passed to the engine enters the local history.
+            auto* previous=current_info();
+            current_info()=&info[i];
+            act[i]=safety[i].finish(board(),o[i],f[i],act[i],thread_cpu_100ns());
+            current_info()=previous;
 #endif
             kinds[i]=act[i].act;
             st[10+kinds[i]]++;
@@ -177,9 +201,13 @@ extern "C" int init_env(int count,int nt,int seed, float mix, float* start, int 
         constexpr int side[4]={1,0,1,-1};
         envs[i].style.side=variety?side[i%4]:-1;
 #ifdef JD_ASTRA
-        // 1/8 of all environments, alternating which seat is controlled by the rival.
-        if(variety && (i%16==0 || i%16==9))
-            envs[i].rival=std::make_unique<practice::Rival>();
+        // Alternate the seat taken by a fixed opponent.
+#ifdef JD_ROSTER
+        bool official=i%8==0 || i%8==5;
+#else
+        bool official=i%16==0 || i%16==9;
+#endif
+        if(variety && official)envs[i].rival=std::make_unique<practice::Rival>();
 #endif
         envs[i].mix=mix;envs[i].reset();
         envs[i].encode(start+2*i*(F+V+MASK));

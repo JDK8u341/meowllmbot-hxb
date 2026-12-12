@@ -27,6 +27,8 @@ python3 diagnose.py sample-o1 sample-o2
 
 每轮覆盖六张地图。同图同种子互换两个座位，共 12 局。`reports/` 保存统计，`build/` 保存可执行文件和可选的回放。`o1` 至 `o4` 依次为 Astra 团队终版、Astra 海选版、Carbon 团队终版和 Fable 海选版。
 
+执行 `python3 fetch.py --extended` 会额外下载 `o5` 至 `o8`，依次为 Opus 海选版、Sol 团队终版、GLM 团队终版和 Hydrogen 海选版。训练用的固定对手池不包含这四位。比较两份程序时用相同的 `--rounds` 和 `--seed`，分别指定 `--tag`，然后运行 `python3 compare.py 旧标签 新标签 --foes o5 o6 o7 o8`。
+
 ## 第 2 版如何决策
 
 1. [观测与几何](boomerang/features.hpp) 记录自己当前的状态和对手延迟四步的状态。把坐标转到以对手为正前方的局部坐标系，编码地形、运动历史、技能冷却和回旋镖轨迹。

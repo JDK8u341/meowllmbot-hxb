@@ -18,7 +18,7 @@ def build(source,name):
     return dest.resolve()
 def bot(which):
     if which in ['weak','mid','strong']:return build(f'kit/sparring/{which}.cpp',which)
-    if which in ['o1','o2','o3','o4']:
+    if which in {f'o{i}' for i in range(1,9)}:
         return build(f'bench/official{which[-1]}.cpp',which)
     return build(which,Path(which).stem)
 def one(d):
