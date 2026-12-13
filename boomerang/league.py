@@ -6,7 +6,9 @@ from torch.nn.functional import silu
 
 
 class League:
-    def __init__(self, folder, games, device='cuda'):
+    def __init__(self, folder, games, device='cuda', temperature_scale=1.):
+        if not .1 <= temperature_scale <= 10:
+            raise ValueError('Invalid temperature scale')
         paths = sorted(Path(folder).glob('*.npz'))
         if not paths or games % 4 or (3 * games // 4) % len(paths):
             raise ValueError('Number of policies must divide the number of opponent seats')
@@ -35,7 +37,17 @@ class League:
         self.dtype = dtype
         # More deterministic than self-play, closer to deployed policies.
         temp = torch.linspace(.30, 1., len(rows) // self.n, device=device)
-        self.temperature = temp.expand(self.n, -1).reshape(-1, 1)
+        self.temperature = (temp * temperature_scale).expand(self.n, -1).reshape(-1, 1)
+
+    @torch.no_grad()
+    def snapshot(self, slot, actor):
+        # Copy into existing storage. CUDA graphs keep pointers to these tensors.
+        if not 0 <= slot < self.n:
+            raise IndexError('Policy slot out of range')
+        for i, (weight, bias) in enumerate(self.groups):
+            layer = actor[2 * i]
+            weight[slot].copy_(layer.weight.T)
+            bias[slot, 0].copy_(layer.bias)
 
     @torch.no_grad()
     def replace(self, states, logits):

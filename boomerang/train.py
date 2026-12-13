@@ -10,7 +10,8 @@ def options():
     for name, default in dict(seed=341, games=1024, threads=8, iters=12000,
             horizon=64, mb=8192, epochs=3, save=100, gamma=.997,
             lam=.96, lr=.00048, ent=.004, mix=.45, decay=4500, shape=.9,
-            resume='', out='check', log=10, hours=3.0, variety=0, league='', init_actor='').items():
+            resume='', out='check', log=10, hours=3.0, variety=0, league='', init_actor='',
+            rotate_slots=0, rotate_every=100, rival_scale=1.).items():
         ap.add_argument('--'+name, type=type(default), default=default)
     return ap.parse_args()
 
@@ -63,7 +64,9 @@ def run(args):
     if args.league:
         if not args.variety:raise ValueError('--league requires --variety 1')
         from league import League
-        league=League(args.league,args.games,device)
+        league=League(args.league,args.games,device,args.rival_scale)
+    if not 0<=args.rotate_slots<=(league.n if league else 0) or args.rotate_every<=0:
+        raise ValueError('Check rotation settings and league size')
     actor=model([F,192,192,144,M+A],.03).to(device)
     critic=model([F+V,256,256,192,1],.5).to(device)
     pars=list(actor.parameters())+list(critic.parameters())
@@ -199,6 +202,9 @@ def run(args):
             print(json.dumps({k:round(float(v),5) for k,v in obj.items()}),flush=True)
             t0=now;stats.fill(0);nsteps=0
             if not np.isfinite(met).all(): raise ValueError('diverged')
+        if args.rotate_slots and i%args.rotate_every==0:
+            slot=(i//args.rotate_every-1)%args.rotate_slots
+            league.snapshot(slot,actor)
         if i%args.save==0 or i in (5,25,50) or i==args.iters:save(i)
         if (out/'halt').exists() or time.monotonic()-start>args.hours*3600:
             save(i);break

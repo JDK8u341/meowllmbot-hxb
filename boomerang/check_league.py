@@ -36,7 +36,26 @@ def run(folder, device):
     error = ((actual - expected).norm() / expected.norm()).item()
     if error > (0.015 if device == 'cuda' else 1e-5):
         raise AssertionError(error)
-    print(device, 'relative RMS', error, 'learning slots unchanged')
+    # Recycle exactly one opponent in-place, with distinct source weights.
+    from train import model
+    actor = model([320, 192, 192, 144, 48], .03).to(device)
+    addresses = [t.data_ptr() for pair in group.groups for t in pair]
+    group.snapshot(4, actor)
+    assert addresses == [t.data_ptr() for pair in group.groups for t in pair]
+    after = untouched.clone()
+    group.replace(x, after)
+    ix = group.rows.view(group.n, -1)[4]
+    others = torch.ones(games * 2, device=device, dtype=torch.bool)
+    others[ix] = False
+    torch.testing.assert_close(after[others], logits[others], rtol=0, atol=0)
+    temp = group.temperature.view(group.n, -1, 1)[4]
+    with torch.no_grad():
+        expected = actor(x[ix, :320])
+    observed = after[ix] * temp - x[ix, -48:]
+    error2 = ((observed - expected).norm() / expected.norm()).item()
+    if error2 > (0.02 if device == 'cuda' else 1e-5):
+        raise AssertionError(error2)
+    print(device, 'relative RMS', error, 'rotation', error2, 'learning slots unchanged')
 
 
 if __name__ == '__main__':
