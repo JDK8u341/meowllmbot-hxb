@@ -27,6 +27,41 @@ v2 退役时档案记录为 1,000 局，其中与现役版本的 992 局参与�
 
 v3 的版本号为 `v_20f512d2e271`。从服务器下载的参赛代码与 [95137c8 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/95137c8/boomerang/player.cpp) 逐字节一致，共 257,953 个 ASCII 字符。SHA-256 为 `1f99b42168f9f0babaf1be39129cb326597714b5324461f7efb0c19fbbd8013a`。
 
+## 第 5 版的地图策略
+
+2026 年 12 月 13 日 18:35（香港时间）上线 `v_49b5894896fa`。服务器出战源码、[758d3fc 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/758d3fc/boomerang/player.cpp) 和本地重打包文件逐字节一致。共 233,486 个字符，590,576 字节，SHA-256 为 `c2799225bc0e2349186eba876ce344154928ea66e3a04eb2bb31f9d4be2930b5`。
+
+混合对手训练中，第 400 轮在天桥等地形破碎的地图上表现较好。第 1,300 轮在古塔和石阵对自己的旧版本更有优势。[打包器](boomerang/pack.py)依据开局坑地的占比分别选择两者。对第 4 版逐图换边，每图 5 组，共 60 局。所有回放摘要都和选中策略单独出战时一致。
+
+独立裁判另用种子 531225904 做 18 轮换边测试，每个对手 216 局。共 12 个对手，包括 8 个自建策略和 4 位训练池外的官方陪练。2,592 局中双方均无故障，常规步 CPU 峰值 6.6 毫秒。将常规步达到 4 毫秒的 6 局单独重跑各 3 次，18 次均无故障，同组摘要一致，替换后峰值 3.8 毫秒。下表列出历代参赛版、两个组成策略以及四个官方对手。
+
+| 对手 | 胜 / 平 / 负 | 得分率 |
+| --- | ---: | ---: |
+| 第 3 版 | 140 / 0 / 76 | 64.81% |
+| 第 4 版 | 154 / 1 / 61 | 71.53% |
+| 第 400 轮单独出战 | 109 / 5 / 102 | 51.62% |
+| 第 1,300 轮单独出战 | 93 / 5 / 118 | 44.21% |
+| Opus 海选版 | 167 / 1 / 48 | 77.55% |
+| Sol 团队终版 | 168 / 0 / 48 | 77.78% |
+| GLM 团队终版 | 174 / 0 / 42 | 80.56% |
+| Hydrogen 海选版 | 175 / 1 / 40 | 81.25% |
+
+第 5 版对第 1,300 轮单独出战的版本处于下风。为了评估在更广对手群里的表现，仍选分地图方案参加本次排位。线上试打使用六张地图的固定出生种子，双向对战试验开始时排名前四的对手。第 5 版拿到 4 胜 8 负，最高常规步 CPU 为 1 毫秒，双方零故障。第 3 版在相同安排下也为 4 胜 8 负。样本很小，试打不计排名。
+
+```bash
+mkdir -p build
+python3 fetch.py --extended
+git show 25776b7:boomerang/player.cpp > build/v3.cpp
+git show c0afe74:boomerang/player.cpp > build/v4.cpp
+git show 758d3fc:boomerang/player.cpp > build/v5.cpp
+python3 evaluate.py build/v5.cpp build/v3.cpp build/v4.cpp o5 o6 o7 o8 --stage --rounds 18 --workers 3 --seed 531225904 --tag audit5
+python3 verify_runs.py build/v5.cpp build/v3.cpp build/v4.cpp o5 o6 o7 o8 --runs audit5 --threshold-ms 4 --repeats 3 --out checked5
+```
+
+## 第 4 版的排位表现
+
+12 月 13 日 18:35（香港时间）替换前的榜单快照中，第 4 版排第 35 / 527，BT 637.2，计分 692 局。退役后通过 `ranked.py` 核对到 377 组换边对战，共 754 局，388 胜 6 平 360 负，常规步 CPU 峰值 1.5 毫秒，无故障。逐局总数包含评分体系没有纳入当前榜单的对局。逐图得分率最低的是石阵（43.55%）和古塔（45.31%）。
+
 ## 第 4 版的本地复测
 
 2026 年 12 月 13 日 17:57（香港时间），`v_97d0d5bce98b` 通过线上体检。用官方 CLI 下载的出战文件与 [c0afe74 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/c0afe74/boomerang/player.cpp) 逐字节一致，共 152,264 个字符，350,778 字节，SHA-256 为 `9d6afe2dbdc9fa7d2d757490533a76fe2b5e6b0ba2681c67151b682375411f4a`。
