@@ -70,6 +70,7 @@ def main():
     ap.add_argument('-o',default='player.cpp')
     ap.add_argument('--compact',action='store_true',help='encode weights as 14-bit UTF-8 symbols')
     ap.add_argument('--trace',help='optional 47-direction prediction head')
+    ap.add_argument('--island-policy',help='secondary policy for maps with over a third of tiles missing')
     ap.add_argument('--risk',help='optional movement risk model')
     ap.add_argument('--bits',type=int,choices=(6,8),default=8)
     ap.add_argument('--equalize',action='store_true',help='also store first-layer input scales')
@@ -124,6 +125,24 @@ def main():
         s,d,m=a.biases
         cpp=cpp.replace('float shootBias=0, dashBias=0, meleeBias=0;',
                         f'float shootBias={s}f, dashBias={d}f, meleeBias={m}f;')
+    if a.island_policy:
+        if not a.compact or not a.trace or a.risk:
+            ap.error('The island preset requires --compact and --trace without --risk')
+        other=literal(encode(a.island_policy,[320,192,192,144,48],a.bits,a.equalize))
+        route="""        const auto& cells=gi.M().c;
+        if(!alternate && 3*std::count(cells.begin(),cells.end(),C_PIT)>int(cells.size())){
+            // Lower variance on fragmented maps. Only one policy runs per game.
+            alternate=
+"""+other+""";
+            moveTemp=.35f;actTemp=.25f;
+            shootBias=1;dashBias=0;meleeBias=0;
+            float preset[16]={0,0,0,0,1,1,0,0,0,0,0,0,6,3500,380,2};
+            std::copy(preset,preset+16,tune);
+        }
+"""
+        marker='        net.load(alternate);'
+        assert cpp.count(marker)==1
+        cpp=cpp.replace(marker,route+marker)
     if len(cpp)>262144 or len(cpp.encode())>1048576:
         ap.error(f'Generated player exceeds arena limits ({len(cpp)} characters)')
     Path(a.o).write_bytes(cpp.encode('utf-8'))

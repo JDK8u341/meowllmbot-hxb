@@ -225,3 +225,12 @@ python3 train_trace.py --data build/train.bin --validation build/test.bin --epoc
 `train.py` 支持在训练过程中加入最近学到的打法。默认 `--rotate_slots 0` 保持对手池固定。启用时，按文件名排序，取前几个位置循环替换，每隔 `--rotate_every` 轮复制当前策略。其余位置始终保留初始对手。轮换按训练批次进行，可能发生在一局中途。复制写入已分配的张量，CUDA Graph 的指针保持不变。对手池状态不写入 `last.pt`，恢复时从指定的目录重新加载。
 
 `--rival_scale` 仅调整固定对手采样温度，默认 1。例如设为 0.64，会把温度范围从 0.30 至 1.00 改为 0.192 至 0.64。运行 `python3 check_league.py` 检查轮换后对手的输出、未被替换的对手、训练方的输出和张量地址。
+
+## 第 5 版打包
+
+第 5 版用第三组第 400 轮和第 1,300 轮的策略。开局只依据格子类型选择一次，整局网络不变。若坑数超过格子总数的三分之一，使用第 400 轮，移动和动作温度为 0.35、0.25，出手偏置加 1，最后四个战术参数为 6、3500、380、2。否则使用第 1,300 轮以及命令行配置。两种模式共用旧方向预测网络。短期预测实验在部分对手上有收益，对四位留作测试的官方陪练平均表现下降，因此未进入第 5 版。
+
+```bash
+python3 pack.py build/p2/p1300.npz --trace build/focus1.npz --equalize --compact --params 0 0 0 0 1 1 0 0 0 0 0 0 6 3200 390 2 --temperatures .65 .5 --island-policy build/p2/p400.npz -o build/rebuilt-v5.cpp
+cmp player.cpp build/rebuilt-v5.cpp
+```
