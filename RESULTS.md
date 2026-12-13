@@ -27,6 +27,85 @@ v2 退役时档案记录为 1,000 局，其中与现役版本的 992 局参与�
 
 v3 的版本号为 `v_20f512d2e271`。从服务器下载的参赛代码与 [95137c8 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/95137c8/boomerang/player.cpp) 逐字节一致，共 257,953 个 ASCII 字符。SHA-256 为 `1f99b42168f9f0babaf1be39129cb326597714b5324461f7efb0c19fbbd8013a`。
 
+## 第 7 版的对照试验
+
+2026 年 12 月 13 日 19:37（香港时间），`v_71cdc56d7c7c` 通过线上体检并出战。[0331906 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/0331906/boomerang/player.cpp)、试打文件、本地重新打包文件和服务器取回的源码逐字节一致。共 152,264 个字符，350,778 字节，SHA-256 为 `34630568a4ed3d937fbdbfa8bdb762aec97e9980b4302d5c051977d1a29a2c49`。
+
+第 7 版使用第 3 版的权重和第 4 版的战术模块。与其他候选对比后选择了此前用于本地测试的 Shield。线上对同一组前四名固定种子试打，得 5 胜 7 负，常规步 CPU 峰值 1.1 毫秒，双方无故障。第 3、5 版的同组成绩均为 4 胜 8 负。这里只多赢一局，不能据此判定线上实力。
+
+### 独立裁判复测
+
+筛选时两版各对 13 位相同对手打 2,808 局。第 3 版得分率 62.50%，第 7 版 67.34%。选定候选后，换用种子 138451623 做 44 轮检验。单独让两版直接交手 528 局，第 7 版 346 胜 4 平 178 负，得分率 65.91%。
+
+下表对比两个版本分别与相同 12 个对手换边的成绩。对手为第 4 至 6 版、两个自建陪练和七位官方 AI。两版采用相同地图、出生种子、座位和对手。每个地图与种子组合视为一组，按 264 组的平均差估计标准误。平均提升 3.63 个百分点，近似 95% 置信区间为 2.17 至 5.09 个百分点。该区间只反映这些指定对手的对局抽样波动。
+
+| 地图 | 每版局数 | 第 3 版得分率 | 第 7 版得分率 | 变化（百分点） |
+| --- | ---: | ---: | ---: | ---: |
+| 双湖 | 1,056 | 60.18% | 63.78% | +3.60 |
+| 阴阳 | 1,056 | 63.54% | 69.70% | +6.16 |
+| 石阵 | 1,056 | 59.09% | 61.74% | +2.65 |
+| 天桥 | 1,056 | 61.74% | 72.49% | +10.75 |
+| 古塔 | 1,056 | 64.73% | 62.41% | −2.32 |
+| 裂冰 | 1,056 | 63.21% | 64.16% | +0.95 |
+| 合计 | 6,336 | 62.08% | 65.71% | +3.63 |
+
+第 7 版在本机并行运行的 7,392 局中，自身有 33 局故障，对手有 48 局故障。初次复核仍有一局出现超时。随后串行复跑全部 117 局可疑记录，各 5 次。585 局重跑均无故障。与官方 AI `o7` 在石阵种子 1714815650 的 5 次复跑全部获胜，但其中一次回放摘要与其他四次不同。为保持对称，主比较剔除了两版与这个对手的所有对局。上表采用复测后的结果，表中第 7 版首步最长 19.733 毫秒，其余步最长 4.3 毫秒。服务端计时另以排位日志为准。
+
+使用 Git 中的历史参赛文件可以复测其中 10 个对手。两个未提交的本地陪练和全部对照数据保存在本地训练归档。
+
+```bash
+mkdir -p build
+python3 fetch.py --extended
+git show 25776b7:boomerang/player.cpp > build/v3.cpp
+git show c0afe74:boomerang/player.cpp > build/v4.cpp
+git show 758d3fc:boomerang/player.cpp > build/v5.cpp
+git show 717017a:boomerang/player.cpp > build/v6.cpp
+git show 0331906:boomerang/player.cpp > build/v7.cpp
+for n in 3 7; do
+    python3 evaluate.py build/v$n.cpp build/v4.cpp build/v5.cpp build/v6.cpp o1 o2 o3 o4 o5 o6 o8 --stage --rounds 44 --workers 3 --seed 138451623 --tag audit$n
+    python3 verify_runs.py build/v$n.cpp build/v4.cpp build/v5.cpp build/v6.cpp o1 o2 o3 o4 o5 o6 o8 --runs audit$n --threshold-ms 4.5 --repeats 5 --out checked$n
+done
+python3 compare.py checked3 checked7 --foes v4 v5 v6 o1 o2 o3 o4 o5 o6 o8
+```
+
+## 第 6 版的排位表现
+
+12 月 13 日 19:36（香港时间）替换前，第 6 版位列 43 / 527，BT 608.2，计分 788 局。逐局核对了 420 组共 840 局，476 胜 8 平 356 负，常规步 CPU 峰值 1.3 毫秒，无故障。
+
+## 第 6 版的本地复测
+
+2026 年 12 月 13 日 18:57（香港时间），`v_f8f5804ddec5` 通过线上体检，开始排位。服务器出战源码与 [717017a 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/717017a/boomerang/player.cpp) 和本地重建文件逐字节一致。共 152,274 个字符，350,788 字节，SHA-256 为 `2ce375c7e3419c3c2be8116f2e8e1cd59a87d4584339ec816d6cdc7ab93eedae`。
+
+[训练方法](boomerang/TRAINING.md#第-6-版训练与打包)每 100 轮更新一个陪练。在 12 个本地对手上，每个对手 32 轮，六张图均换边，共 4,608 局。下表选取第 3 到 5 版、同组第 800 轮和四个官方 AI。此前选择战术参数时用过自建陪练和不同种子，本表种子为 38190071。
+
+| 对手 | 胜 / 平 / 负 | 得分率 |
+| --- | ---: | ---: |
+| 第 3 版 | 209 / 1 / 174 | 54.56% |
+| 第 4 版 | 239 / 0 / 145 | 62.24% |
+| 第 5 版 | 316 / 3 / 65 | 82.68% |
+| 第 800 轮 | 256 / 0 / 128 | 66.67% |
+| Opus 海选版 | 299 / 1 / 84 | 77.99% |
+| Sol 团队终版 | 275 / 1 / 108 | 71.74% |
+| GLM 团队终版 | 288 / 0 / 96 | 75.00% |
+| Hydrogen 海选版 | 297 / 0 / 87 | 77.34% |
+
+第 6 版本身零故障，常规步 CPU 峰值 7.1 毫秒。两局出现官方陪练故障，按独立进程复跑各 3 次，6 次都无故障且同组摘要一致。用复测结果替换后，第 6 版共得 3,188.5 分，常规步峰值为 4.1 毫秒。单局线上试打在石阵输给当时排名第一的对手，常规步最慢 0.8 毫秒。
+
+```bash
+mkdir -p build
+python3 fetch.py --extended
+git show 25776b7:boomerang/player.cpp > build/v3.cpp
+git show c0afe74:boomerang/player.cpp > build/v4.cpp
+git show 758d3fc:boomerang/player.cpp > build/v5.cpp
+git show 717017a:boomerang/player.cpp > build/v6.cpp
+python3 evaluate.py build/v6.cpp build/v3.cpp build/v4.cpp build/v5.cpp o5 o6 o7 o8 --stage --rounds 32 --workers 3 --seed 38190071 --tag audit6
+python3 verify_runs.py build/v6.cpp build/v3.cpp build/v4.cpp build/v5.cpp o5 o6 o7 o8 --runs audit6 --threshold-ms 4.5 --repeats 3 --out checked6
+```
+
+## 第 5 版的排位表现
+
+12 月 13 日 18:56（香港时间）的榜单快照中，第 5 版排第 43 / 527，BT 613.1，计分 526 局。退役后按逐局记录核对 275 组共 550 局，305 胜 1 平 244 负，常规步 CPU 峰值 1.3 毫秒，无故障。古塔得分率 50.00%，石阵 45.74%。各版匹配的对手不同，仅比较胜率不能判断天梯实力。
+
 ## 第 5 版的地图策略
 
 2026 年 12 月 13 日 18:35（香港时间）上线 `v_49b5894896fa`。服务器出战源码、[758d3fc 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/758d3fc/boomerang/player.cpp) 和本地重打包文件逐字节一致。共 233,486 个字符，590,576 字节，SHA-256 为 `c2799225bc0e2349186eba876ce344154928ea66e3a04eb2bb31f9d4be2930b5`。
