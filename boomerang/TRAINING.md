@@ -246,3 +246,14 @@ cmp player.cpp build/rebuilt-v6.cpp
 ```
 
 本地留存的 `r1600.npz` 是 `local/policy001600.npz` 的副本，SHA-256 为 `c9875184f700194cf7e28f8dada370195cc7afcd2f6005706e692346613533c7`。训练可复用前述方法，重新训练时具体权重会有差异。该版在所有地图上使用同一个策略，将对手空闲且手中有镖时的出手距离上限放宽到 4,700，并恢复本局走位匹配。
+
+## 第 7 版打包
+
+第 7 版把第 3 版的策略和方向权重与第 4 版的战术代码组合。此前本地复测用的 Shield 就是这一版本。与第 3 版相比，网络结构和参数不变，导出时改用紧凑编码。开局载入一次，随后以相同的输入尺度运行。与第 4 版相比，训练检查点不同，战术参数相同。
+
+以下命令使用私有训练归档中的两个文件。在第 3 版的原归档中，策略文件路径是 `build/z1750.npz`，第 7 版归档中为 `build/p2/v3/z1750.npz`。
+
+```bash
+python3 pack.py build/p2/v3/z1750.npz --trace build/focus1.npz --compact --equalize --params 0 0 0 0 1 1 0 0 0 0 0 0 6 3200 390 2 -o build/rebuilt-v7.cpp
+cmp player.cpp build/rebuilt-v7.cpp
+```
