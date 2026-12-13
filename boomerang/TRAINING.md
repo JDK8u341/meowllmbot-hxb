@@ -187,12 +187,12 @@ sha256sum build/z1750.cpp
 1. 第一组使用 `JD_ELITE`、`JD_CONTROL` 与四位官方 AI。种子 1313，5 线程，学习率 0.00026，熵系数 0.0027，随机起点系数 0.20，塑形系数 0.24，衰减到第 3,200 轮。旧策略池取引入 Astra 第 1,400 轮，以及第 3 版训练第 500、900、1,200、1,500、1,600、1,700、1,750 轮。保留本组第 1,900、2,000、2,100 轮作为下一组对手。第一组学会了连续冲刺接近战，但在线上试打的 12 局里只赢了 1 局。
 2. 第二组补上 `JD_COUNTER` 与 `JD_BALANCED`。种子 1324，6 线程，学习率 0.000235，熵系数 0.0032，随机起点系数 0.16，塑形系数 0.24，衰减到第 3,550 轮。对手池除第一组的三份权重，还包括引入 Astra 第 1,400 轮，以及第 3 版训练第 900、1,500、1,700、1,750 轮。第 4 版使用这次训练的第 1,900 轮。
 
-在 `boomerang/` 目录使用配套的本地检查点打包。若后续已更新参赛程序，先切换至 `c0afe74` 版本。这里只需要第 3 版原有的方向预测权重。
+在 `boomerang/` 目录使用配套的本地检查点打包。使用 Git 历史中的 `c0afe74` 版本校验。这里只需要第 3 版原有的方向预测权重。
 
 ```bash
 python3 pack.py build/p2/c1900.npz --trace build/focus1.npz --compact --equalize \
   --params 0 0 0 0 1 1 0 0 0 0 0 0 6 3200 390 2 -o build/rebuilt-v4.cpp
-cmp build/rebuilt-v4.cpp player.cpp
+git show c0afe74:boomerang/player.cpp | cmp - build/rebuilt-v4.cpp
 ```
 
 若额外开启 `JD_BOOK`，须同时使用 `JD_COUNTER`、`JD_CONTROL` 和带有方向预测模型的紧凑版程序。此选项仅给历史对手增加本局走位记忆和不同的出手距离门槛，不改变官方陪练。
@@ -232,7 +232,7 @@ python3 train_trace.py --data build/train.bin --validation build/test.bin --epoc
 
 ```bash
 python3 pack.py build/p2/p1300.npz --trace build/focus1.npz --equalize --compact --params 0 0 0 0 1 1 0 0 0 0 0 0 6 3200 390 2 --temperatures .65 .5 --island-policy build/p2/p400.npz -o build/rebuilt-v5.cpp
-cmp player.cpp build/rebuilt-v5.cpp
+git show 758d3fc:boomerang/player.cpp | cmp - build/rebuilt-v5.cpp
 ```
 
 ## 第 6 版训练与打包
@@ -242,7 +242,7 @@ cmp player.cpp build/rebuilt-v5.cpp
 ```bash
 OMP_WAIT_POLICY=PASSIVE python3 train.py --threads 6 --games 384 --mb 3072 --seed 1525 --variety 1 --league build/p2/roster --init_actor build/p2/roster/7-p1300.npz --rotate_slots 4 --rotate_every 100 --rival_scale .64 --out local --iters 1600 --save 100 --decay 1600 --mix .22 --shape .11 --ent .0031 --lr .00019 --hours .78 --log 25
 python3 pack.py build/p2/r1600.npz --trace build/focus1.npz --compact --equalize --params 0 0 0 0 1 1 0 0 0 0 0 0 6 4700 460 2 --temperatures .45 .30 --biases .5 0 0 -o build/rebuilt-v6.cpp
-cmp player.cpp build/rebuilt-v6.cpp
+git show 717017a:boomerang/player.cpp | cmp - build/rebuilt-v6.cpp
 ```
 
 本地留存的 `r1600.npz` 是 `local/policy001600.npz` 的副本，SHA-256 为 `c9875184f700194cf7e28f8dada370195cc7afcd2f6005706e692346613533c7`。训练可复用前述方法，重新训练时具体权重会有差异。该版在所有地图上使用同一个策略，将对手空闲且手中有镖时的出手距离上限放宽到 4,700，并恢复本局走位匹配。
@@ -255,5 +255,5 @@ cmp player.cpp build/rebuilt-v6.cpp
 
 ```bash
 python3 pack.py build/p2/v3/z1750.npz --trace build/focus1.npz --compact --equalize --params 0 0 0 0 1 1 0 0 0 0 0 0 6 3200 390 2 -o build/rebuilt-v7.cpp
-cmp player.cpp build/rebuilt-v7.cpp
+git show 0331906:boomerang/player.cpp | cmp - build/rebuilt-v7.cpp
 ```

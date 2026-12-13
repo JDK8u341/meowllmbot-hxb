@@ -1,6 +1,22 @@
 # JDK8u341 实测
 
-## 排位记录
+## 12 月 13 日的排位记录
+
+时间为香港时间，排名使用[含挑战者的总榜](https://arena.meowllm.top/rank/boomerang/)。每行取对应时刻的榜单快照。排位分会随匹配对手、现役版本和赛果重算。计分局数与逐局接口返回的对局总数可能不同。
+
+| 时间 | 版本 | 计分局数 | BT 分 | 排名 | 出战源码 |
+| --- | --- | ---: | ---: | ---: | --- |
+| 18:35 | v4 | 692 | 637.2 | 35 / 527 | [c0afe74](https://github.com/JDK8u341/meowllmbot-hxb/blob/c0afe74/boomerang/player.cpp) |
+| 18:56 | v5 | 526 | 613.1 | 43 / 527 | [758d3fc](https://github.com/JDK8u341/meowllmbot-hxb/blob/758d3fc/boomerang/player.cpp) |
+| 19:36 | v6 | 788 | 608.2 | 43 / 527 | [717017a](https://github.com/JDK8u341/meowllmbot-hxb/blob/717017a/boomerang/player.cpp) |
+| 20:28 | v7 | 954 | 632.7 | 35 / 527 | [0331906](https://github.com/JDK8u341/meowllmbot-hxb/blob/0331906/boomerang/player.cpp) |
+| 20:30 | v3 恢复出战 | 922 | 642.8 | 34 / 527 | [25776b7](https://github.com/JDK8u341/meowllmbot-hxb/blob/25776b7/boomerang/player.cpp) |
+
+第 7 版档案显示首轮 1,000 局，计分部分为 480 胜 4 平 470 负。随后用 `rank_cli.py matches` 核对了 501 组换边对战，共 1,002 局，503 胜 4 平 495 负。全程 193,140 步，自身零故障。最慢一局的服务端日志显示首步 4.2 毫秒，常规步最长 2.2 毫秒。石阵得分率为 43.24%，六图最低。
+
+第 3 版恢复后的评分比第 7 版高 10.1 分，两版的评分标准误各约 12 分。此次选用分数较高、累计对局较多的第 3 版，尚不足以断言两版的真实实力有显著差异。恢复时第 3 版累计 1,958 局，其中 922 局参与当时的评分。服务器提供的源码与仓库 `player.cpp` 及从第 3 版原权重重新打包的文件逐字节相同。
+
+## 12 月 12 日的排位记录
 
 [选手档案](https://arena.meowllm.top/rank/boomerang/bot.html#b_1266cdba6e88)会显示最新结果。下表记录 2026 年 12 月 12 日的[含挑战者的总排名](https://arena.meowllm.top/rank/boomerang/)。每行采用同一轮评分中的局数和胜平负，按香港时间记录。版本通过体检后从零分起步。前期对手和后期对手的水平差异很大，单看胜率容易误判。
 
