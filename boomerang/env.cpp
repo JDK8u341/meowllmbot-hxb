@@ -55,6 +55,10 @@ struct Env {
     Control control[2];
 #ifdef JD_COUNTER
     Parry parry[2];
+#ifdef JD_BOOK
+    MotionBook book[2];
+    int hold=0;
+#endif
 #endif
 #endif
     GameInfo info[2];
@@ -81,6 +85,9 @@ struct Env {
     }
     void reset(){
         style.reset(rng);
+#ifdef JD_BOOK
+        hold=rng()%5;
+#endif
 #ifdef JD_ELITE
         // Most league opponents should mimic their deployment settings.
         regular=rand01()<.72f;
@@ -158,6 +165,13 @@ struct Env {
             float responses[16]={0,0,0,0,0,0,0,0,0,0,0,0,3,1};
 #ifdef JD_COUNTER
             responses[12]=2;responses[15]=2;
+#ifdef JD_BOOK
+            if(i==style.side&&hold){
+                book[i].update(mem[i],o[i],f[i]);
+                act[i]=book[i].refine(board(),o[i],f[i],act[i],190.f+hold*85.f);
+                responses[13]=2500+hold*350;
+            }
+#endif
 #endif
             act[i]=control[i].run(board(),o[i],f[i],act[i],responses);
 #endif

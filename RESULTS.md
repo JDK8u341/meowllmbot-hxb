@@ -27,6 +27,36 @@ v2 退役时档案记录为 1,000 局，其中与现役版本的 992 局参与�
 
 v3 的版本号为 `v_20f512d2e271`。从服务器下载的参赛代码与 [95137c8 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/95137c8/boomerang/player.cpp) 逐字节一致，共 257,953 个 ASCII 字符。SHA-256 为 `1f99b42168f9f0babaf1be39129cb326597714b5324461f7efb0c19fbbd8013a`。
 
+## 第 4 版的本地复测
+
+2026 年 12 月 13 日 17:57（香港时间），`v_97d0d5bce98b` 通过线上体检。用官方 CLI 下载的出战文件与 [c0afe74 中的 player.cpp](https://github.com/JDK8u341/meowllmbot-hxb/blob/c0afe74/boomerang/player.cpp) 逐字节一致，共 152,264 个字符，350,778 字节，SHA-256 为 `9d6afe2dbdc9fa7d2d757490533a76fe2b5e6b0ba2681c67151b682375411f4a`。
+
+第 4 版在第 3 版基础上加入碰撞位置预测、主动拦截召回、捡回路线搜索和本局走位统计。针对旧版容易连续原地召回的情形，开始召回前也会检查地面塌陷时间。[训练记录](boomerang/TRAINING.md#第-4-版的训练记录)包含对手池和打包方法。
+
+下表采用独立裁判进程。每个对手 22 轮，每轮六张地图各换边一次。Shield 是自建陪练，使用第 3 版策略权重和第 4 版战术代码。四位官方 AI 没进入训练池，开发期间用过其他种子与它们对打。下表评估的是本地指定对手，无法换算成天梯名次。
+
+| 对手 | 胜 / 平 / 负 | 得分率 |
+| --- | ---: | ---: |
+| 第 3 版 | 177 / 2 / 85 | 67.42% |
+| Shield | 127 / 1 / 136 | 48.30% |
+| Opus 海选版 | 215 / 0 / 49 | 81.44% |
+| Sol 团队终版 | 221 / 0 / 43 | 83.71% |
+| GLM 团队终版 | 239 / 1 / 24 | 90.72% |
+| Hydrogen 海选版 | 220 / 0 / 44 | 83.33% |
+
+初测并行运行时，5 局至少一方有运行故障。把有故障或第 4 版常规步达到 4 毫秒的 15 局暂停训练后逐局复跑，每局重复 5 次。75 次复测均无故障，每组摘要一致。按复测结果计算，合计 1,584 局得 1,201 分，常规步 CPU 峰值为 3.8 毫秒。
+
+复测时在 `boomerang/` 内运行。Shield 只用于本地对照，若没有留存第 3 版全精度权重，可省略该对手。
+
+```bash
+mkdir -p build
+python3 fetch.py --extended
+git show 25776b7:boomerang/player.cpp > build/v3.cpp
+git show c0afe74:boomerang/player.cpp > build/v4.cpp
+python3 evaluate.py build/v4.cpp build/v3.cpp o5 o6 o7 o8 --stage --rounds 22 --workers 3 --seed 21313349 --tag audit4
+python3 verify_runs.py build/v4.cpp build/v3.cpp o5 o6 o7 o8 --runs audit4 --threshold-ms 4 --repeats 5 --out checked4
+```
+
 ## 第 3 版线上复核
 
 香港时间 17:12，第 3 版在 504 个现役 Bot 中位列第 **29**，约为前 **5.8%**。BT 评分 646.2，平台给出的 95% 区间为 623.8 至 668.7。相比第 2 版退役时的评分提高了 149.5 分。两个版本遇到的对手不同，固定赛程的比较见下文。
