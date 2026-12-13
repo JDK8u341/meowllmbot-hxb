@@ -1,4 +1,4 @@
-"""Quantize each output row, check distortion, write an ASCII-only standalone player."""
+"""Quantize each output row, check distortion, write an standalone player."""
 import argparse, base64, hashlib, math, re
 from pathlib import Path
 import numpy as np
@@ -46,6 +46,21 @@ def encode(path,layers,bits=8,equalize=False):
 def wrap(encoded):
     return '\n'.join('"'+encoded[i:i+160]+'"' for i in range(0,len(encoded),160))
 
+def compact(text):
+    """Pack 14 bits per CJK code point, with a single padding count prefix."""
+    data=base64.b85decode(text.replace(':','?'))
+    parts=[chr(0x4e00+(-8*len(data))%14)]
+    bits=v=0
+    for byte in data:
+        v|=byte<<bits
+        bits+=8
+        if bits>=14:
+            parts.append(chr(0x4e00+(v&16383)))
+            bits-=14
+            v>>=14
+    if bits:parts.append(chr(0x4e00+v))
+    return ''.join(parts)
+
 def read(name):
     return Path(name+'.hpp').read_text(encoding='utf8').replace('#pragma once','')
 
@@ -53,6 +68,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('weights')
     ap.add_argument('-o',default='player.cpp')
+    ap.add_argument('--compact',action='store_true',help='encode weights as 14-bit UTF-8 symbols')
     ap.add_argument('--trace',help='optional 47-direction prediction head')
     ap.add_argument('--risk',help='optional movement risk model')
     ap.add_argument('--bits',type=int,choices=(6,8),default=8)
@@ -71,21 +87,33 @@ def main():
         ap.error('Temperatures must be nonnegative')
     encoded=encode(a.weights,[320,192,192,144,48],a.bits,a.equalize)
     if a.encoded:Path(a.encoded).write_bytes(encoded.encode('ascii'))
+    def literal(s):return wrap(compact(s) if a.compact else s)
     cpp=read('policy').replace('#include "features.hpp"',read('features'))
-    cpp=cpp.replace('#include "tactics.hpp"',read('tactics')).replace('/*$WEIGHTS$*/',wrap(encoded))
+    cpp=cpp.replace('#include "tactics.hpp"',read('tactics')).replace('/*$WEIGHTS$*/',literal(encoded))
+    extended=a.compact or len(a.params)>12
+    if extended:
+        cpp=cpp.replace('#include "control.hpp"',read('control')).replace('#include "parry.hpp"',read('parry'))
+    else:
+        # Keep the original source and size for V3 builds.
+        cpp=re.sub(r'^.*(?:#include "(?:adapt|control|parry)\.hpp"|MotionBook book;|Control control;|Parry parry;|act=parry.apply|act=control.run).*\n','',cpp,flags=re.M)
+        cpp=re.sub(r'        if\(tune\[14\]>0\).*?\n        }\n','',cpp,flags=re.S)
+    if not a.compact:
+        cpp=re.sub(r'#ifdef JD_COMPACT\n.*?#endif\n','',cpp,flags=re.S)
     if a.trace:
+        if extended:cpp=cpp.replace('#include "adapt.hpp"',read('adapt'))
         tracking=read('tracking').replace('#include "features.hpp"','')
-        focus=read('focus').replace('/*$FOCUS$*/',wrap(encode(a.trace,[192,96,96,48],a.bits,a.equalize)))
+        focus=read('focus').replace('/*$FOCUS$*/',literal(encode(a.trace,[192,96,96,48],a.bits,a.equalize)))
         cpp='#define JD_TRACE\n'+cpp.replace('#include "tracking.hpp"',tracking).replace('#include "focus.hpp"',focus)
     else:
         cpp=re.sub(r'#ifdef JD_TRACE\n.*?#endif\n','',cpp,flags=re.S)
     if a.risk:
         risk=read('risk').replace('#include "features.hpp"','')
-        net=read('shelter').replace('/*$SHELTER$*/',wrap(encode(a.risk,[240,112,112,48],a.bits,a.equalize)))
+        net=read('shelter').replace('/*$SHELTER$*/',literal(encode(a.risk,[240,112,112,48],a.bits,a.equalize)))
         cpp='#define JD_RISK\n'+cpp.replace('#include "risk.hpp"',risk).replace('#include "shelter.hpp"',net)
     else:
         cpp=re.sub(r'#ifdef JD_RISK\n.*?#endif\n','',cpp,flags=re.S)
     if a.equalize:cpp='#define JD_EQUALIZE\n'+cpp
+    if a.compact:cpp='#define JD_COMPACT\n'+cpp
     if a.bits==6:cpp='#define JD_SIX\n'+cpp
     params=','.join(f'{x}f' for x in a.params)
     cpp=cpp.replace('float tune[16]={};','float tune[16]={'+params+'};')

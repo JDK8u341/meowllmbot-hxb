@@ -24,6 +24,9 @@
 using namespace jd;
 namespace {
 struct MapInfo {
+#ifdef JD_ELITE
+    Navigator nav;
+#endif
     std::shared_ptr<Map> map;
     Board board;
     std::vector<XY> starts;
@@ -43,8 +46,17 @@ struct Env {
     Game g;
     int mid;
     Style style;
+#ifdef JD_ELITE
+    bool regular=false;
+#endif
 #ifdef JD_TRAIN_SAFETY
     Safety safety[2];
+#ifdef JD_CONTROL
+    Control control[2];
+#ifdef JD_COUNTER
+    Parry parry[2];
+#endif
+#endif
     GameInfo info[2];
 #endif
 #ifdef JD_ASTRA
@@ -69,6 +81,10 @@ struct Env {
     }
     void reset(){
         style.reset(rng);
+#ifdef JD_ELITE
+        // Most league opponents should mimic their deployment settings.
+        regular=rand01()<.72f;
+#endif
         mid=rng()%6;
         auto& entry=maps[mid];
         g=Game(cfg,entry.map,false,rng());
@@ -101,7 +117,12 @@ struct Env {
             float* x=in+k*(F+V+MASK);
             f[k].build(board(),mem[k],o[k],x,x+F+V);
             f[k].critic(g,k,x+F);
-            if(k==style.side)style.change(board(),o[k],f[k],x+F+V);
+#ifdef JD_ELITE
+            if(!regular&&k==style.side)
+#else
+            if(k==style.side)
+#endif
+                style.change(board(),o[k],f[k],x+F+V);
         }
     }
     void step(const int* a, float* out, float* st, float shaping){
@@ -109,10 +130,14 @@ struct Env {
         for(int i=0;i<2;i++){
             act[i]=f[i].decode(board(),o[i],a[2*i],a[2*i+1]);
 #ifdef JD_TRAIN_PLAYER
-            if(style.side==i && style.lead<3){
+            bool altered=style.side==i;
+#ifdef JD_ELITE
+            altered=altered&&!regular;
+#endif
+            if(altered && style.lead<3){
                 style.aimAt(board(),o[i],f[i],act[i]);
-            }else if(act[i].act==A_THROW || style.side==i){
-                const float tune[]={0,0,0,0,1,style.side==i?.52f:1.f,style.side==i?.14f:0.f,0};
+            }else if(act[i].act==A_THROW || altered){
+                const float tune[]={0,0,0,0,1,altered?.52f:1.f,altered?.14f:0.f,0};
                 act[i]=fixed_focus.adjust(board(),mem[i],o[i],f[i],a[2*i],act[i],tune);
             }
 #else
@@ -126,9 +151,22 @@ struct Env {
             }
 #endif
 #ifdef JD_TRAIN_SAFETY
+#ifdef JD_ELITE
+            act[i]=maps[mid].nav.guide(board(),o[i],f[i],act[i]);
+#endif
+#ifdef JD_CONTROL
+            float responses[16]={0,0,0,0,0,0,0,0,0,0,0,0,3,1};
+#ifdef JD_COUNTER
+            responses[12]=2;responses[15]=2;
+#endif
+            act[i]=control[i].run(board(),o[i],f[i],act[i],responses);
+#endif
             // Only the final action passed to the engine enters the local history.
             auto* previous=current_info();
             current_info()=&info[i];
+#ifdef JD_COUNTER
+            act[i]=parry[i].apply(board(),o[i],f[i],safety[i],act[i],thread_cpu_100ns());
+#endif
             act[i]=safety[i].finish(board(),o[i],f[i],act[i],thread_cpu_100ns());
             current_info()=previous;
 #endif
@@ -186,6 +224,9 @@ extern "C" int init_env(int count,int nt,int seed, float mix, float* start, int 
         std::ostringstream txt;txt<<in.rdbuf();
         if(!in||!parse_map(txt.str(),*a.map).empty())return -1;
         a.board.init(cfg,*a.map);
+#ifdef JD_ELITE
+        a.nav.init(a.board);
+#endif
         a.starts.clear();
         for(int y=500;y<a.map->height();y+=250)for(int x=500;x<a.map->width();x+=250){
             XY p={float(x),float(y)};
@@ -203,7 +244,11 @@ extern "C" int init_env(int count,int nt,int seed, float mix, float* start, int 
 #ifdef JD_ASTRA
         // Alternate the seat taken by a fixed opponent.
 #ifdef JD_ROSTER
+#if defined(JD_ELITE) && !defined(JD_BALANCED)
+        bool official=i%16==0 || i%16==9;
+#else
         bool official=i%8==0 || i%8==5;
+#endif
 #else
         bool official=i%16==0 || i%16==9;
 #endif

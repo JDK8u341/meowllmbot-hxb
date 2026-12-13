@@ -11,6 +11,23 @@ struct Weights {
     std::vector<unsigned char> buf;
     size_t index=0;
     explicit Weights(const char* text){
+#ifdef JD_COMPACT
+        if((unsigned char)*text>=128){
+            auto symbol=[&](){
+                auto p=(const unsigned char*)text;text+=3;
+                return (((p[0]&15u)<<12)|((p[1]&63u)<<6)|(p[2]&63u))-0x4e00u;
+            };
+            unsigned padding=symbol(),v=0,n=0;
+            while(*text){
+                v|=symbol()<<n;
+                n+=14;
+                if(!*text)n-=padding;
+                while(n>=8){buf.push_back(v&255);v>>=8;n-=8;}
+            }
+            assert(n==0);
+            return;
+        }
+#endif
         const char* full="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>:@^_";
         std::string ka=std::string(full)+char(96)+"{|}~";
         unsigned map[256]{};
@@ -87,10 +104,16 @@ struct Policy {
 #endif
 #ifdef JD_TRACE
 #include "focus.hpp"
+#include "adapt.hpp"
 #endif
+#include "control.hpp"
+#include "parry.hpp"
 struct Pilot {
+    Control control;
+    Parry parry;
 #ifdef JD_TRACE
     Focus focus;
+    MotionBook book;
 #endif
 #ifdef JD_RISK
     Shelter shelter;
@@ -152,12 +175,18 @@ struct Pilot {
         Action act=f.decode(board,o,m,a);
 #ifdef JD_TRACE
         act=focus.adjust(board,memory,o,f,m,act,tune);
+        if(tune[14]>0){
+            book.update(memory,o,f);
+            act=book.refine(board,o,f,act,tune[14]);
+        }
 #endif
 #ifdef JD_RISK
         if(aware&&act.act==A_THROW&&tune[11]>0&&risk[32+m]>tune[11])
             act=f.decode(board,o,m,0);
 #endif
         if(useNav)act=nav.guide(board,o,f,act);
+        act=control.run(board,o,f,act,tune);
+        if(tune[12]>=5&&guard)act=parry.apply(board,o,f,safety,act,start);
         return guard?safety.finish(board,o,f,act,start):act;
     }
 };

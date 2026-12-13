@@ -71,13 +71,14 @@ def infer(x,params,widths,bits,equalize):
     assert off==len(payload)
     return v
 
-def run(root,bits,equalize):
+def run(root,bits,equalize,compact=False):
     rng=np.random.default_rng(1000+bits)
     x=rng.standard_normal((16,320)).astype('f')
-    models=['policy','trace']+(['risk'] if bits==6 else [])
+    models=['policy','trace']+(['risk'] if bits==6 or compact else [])
     cpp=root/'packaged.cpp'
     command=[sys.executable,'pack.py',str(root/'policy.npz'),'--bits',str(bits),'-o',str(cpp)]
     command.extend('--temperatures .2 .5 --biases -.5 2 0 --params 0 0 0 6 1'.split())
+    if compact:command.append('--compact')
     if equalize:command.append('--equalize')
     expected=[]
     for name in models:
@@ -99,9 +100,10 @@ def run(root,bits,equalize):
     result=np.frombuffer(raw.stdout,dtype='f').reshape(len(x),len(models),48)
     ref=np.stack(expected,axis=1)
     np.testing.assert_allclose(result,ref,rtol=.0001,atol=.00001)
-    print(bits,'bits, equalization',equalize,'maximum logit error',float(abs(result-ref).max()))
+    print(bits,'bits, compact',compact,'equalization',equalize,'maximum logit error',float(abs(result-ref).max()))
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='jdk-nets-') as temp:
         for bits in [8,6]:
             for equalize in (False,True):run(Path(temp),bits,equalize)
+            run(Path(temp),bits,True,True)
