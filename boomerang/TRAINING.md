@@ -234,3 +234,15 @@ python3 train_trace.py --data build/train.bin --validation build/test.bin --epoc
 python3 pack.py build/p2/p1300.npz --trace build/focus1.npz --equalize --compact --params 0 0 0 0 1 1 0 0 0 0 0 0 6 3200 390 2 --temperatures .65 .5 --island-policy build/p2/p400.npz -o build/rebuilt-v5.cpp
 cmp player.cpp build/rebuilt-v5.cpp
 ```
+
+## 第 6 版训练与打包
+
+采用上文混合对手训练的第 1,300 轮策略初始化。保留相同的训练环境编译选项和方向模型，重新初始化优化器与价值网络。这一轮训练用本地 RTX 4060 Laptop，完成 1,600 轮，共 78,643,200 次动作决策。使用本地对手目录，按文件名依次为第一组第 2,100 轮，第二组第 1,900、2,900 轮，第三组第 200 轮，第二组第 2,600 轮，以及第三组第 400、1,100、1,300 轮。前四项循环更新。对手池初始文件名前缀为 0 到 7，后缀为组名与轮次，如 `7-p1300.npz`。
+
+```bash
+OMP_WAIT_POLICY=PASSIVE python3 train.py --threads 6 --games 384 --mb 3072 --seed 1525 --variety 1 --league build/p2/roster --init_actor build/p2/roster/7-p1300.npz --rotate_slots 4 --rotate_every 100 --rival_scale .64 --out local --iters 1600 --save 100 --decay 1600 --mix .22 --shape .11 --ent .0031 --lr .00019 --hours .78 --log 25
+python3 pack.py build/p2/r1600.npz --trace build/focus1.npz --compact --equalize --params 0 0 0 0 1 1 0 0 0 0 0 0 6 4700 460 2 --temperatures .45 .30 --biases .5 0 0 -o build/rebuilt-v6.cpp
+cmp player.cpp build/rebuilt-v6.cpp
+```
+
+本地留存的 `r1600.npz` 是 `local/policy001600.npz` 的副本，SHA-256 为 `c9875184f700194cf7e28f8dada370195cc7afcd2f6005706e692346613533c7`。训练可复用前述方法，重新训练时具体权重会有差异。该版在所有地图上使用同一个策略，将对手空闲且手中有镖时的出手距离上限放宽到 4,700，并恢复本局走位匹配。
