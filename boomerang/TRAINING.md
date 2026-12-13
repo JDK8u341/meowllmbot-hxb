@@ -196,3 +196,26 @@ cmp build/rebuilt-v4.cpp player.cpp
 ```
 
 若额外开启 `JD_BOOK`，须同时使用 `JD_COUNTER`、`JD_CONTROL` 和带有方向预测模型的紧凑版程序。此选项仅给历史对手增加本局走位记忆和不同的出手距离门槛，不改变官方陪练。
+
+## 混合对手与短期方向预测
+
+第三组训练在第二组的基础上开启 `JD_BOOK`。从第二组第 2,100 轮的策略参数开始，新建价值网络和优化器。固定对手池共有八个策略，包含前两组各两个，第三版训练第 1,500 和 1,750 轮，以及更早的两个历史检查点。下列命令需要本地留存的参数文件和 CUDA 版 PyTorch。训练使用自建的 `pc.cpp` 和四位官方陪练。
+
+```bash
+g++ -std=c++17 -O3 -march=native -Ikit -fopenmp -shared -fPIC '-DJD_TRAIN_PLAYER="build/p2/pc.cpp"' -DJD_BALANCED -DJD_CONTROL -DJD_COUNTER -DJD_BOOK -DJD_ROSTER -DJD_TRAIN_SAFETY -DJD_ELITE env.cpp -o env.so
+OMP_WAIT_POLICY=PASSIVE python3 train.py --threads 6 --games 384 --mb 3072 --seed 1376 --variety 1 --league build/p2/mixed --init_actor build/p2/mixed/c2100.npz --out local --iters 1600 --save 100 --decay 1520 --mix .17 --shape .28 --ent .0035 --lr .000175 --hours 1.0 --log 25
+```
+
+独立实验在第 4 版裁判环境下生成了 19,200 局自对弈。`--competitive` 让双方主要使用新版本的防守、召回控制和走位记忆。对手最早在出手后第 5 步看到动作，若当时手中有镖且能行动，第 6 步即可完成格挡。`JD_BLIND` 把第 5 至 7 步对应的训练目标乘以 0.75、0.22、0.08，保留早期命中和对手无法立刻格挡时的分数。训练标签可以看后续位置，推理只用当前观测和历史记录。
+
+导出时用第二组第 1,900、2,600、2,900 轮以及第三组第 200、400、600 轮的策略。用 `python3 pack.py build/p2/c1900.npz --equalize --encoded build/p2/c1900.b85 -o build/temporary.cpp` 的方式导出各 `.b85` 文件，按下列顺序传入。生成器使用第 4 版参赛文件。保留相同出生种子在同一数据分组内。
+
+```bash
+git show c0afe74:boomerang/player.cpp > build/p2/ct1900.cpp
+python3 generate.py --competitive --player build/p2/ct1900.cpp --games 19200 --seed 3414523 --workers 4 --output build/games.gz build/p2/{c1900,c2600,c2900,p200,p400,p600}.b85
+g++ -std=c++17 -O3 -march=native -Ikit -DJD_BLIND samples.cpp -o build/blind
+gzip -cd build/games.gz | build/blind build/train.bin 3 both build/test.bin
+python3 train_trace.py --data build/train.bin --validation build/test.bin --epochs 40 --seed 1341 --out build/p2/blind.npz
+```
+
+共 1,579,870 条样本。第 40 轮验证集输出的平均标签分为 0.3358，参照方向为 0.1961。标签分只用于比较方向选择，还需独立裁判实测对局得分。快速同进程测试曾在与第 6 位官方陪练对战时报内存错误，建议直接用 `evaluate.py` 进行独立进程对战。

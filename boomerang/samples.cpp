@@ -53,6 +53,14 @@ int examples(const vector<Frame>& states,const Board& b,int us,int skip,ostream&
                 float a=clip(-v0.dot(delta)/max(1.f,delta.len2()),0,1);
                 float miss=(v0+delta*a).len();
                 float success=clip((810-miss)/175.f,0,1);
+#ifdef JD_BLIND
+                // They first observe the throw on step 5. At step 6 a free
+                // opponent with their dart can already complete a counter.
+                const Obs& later=states[min(n,t+5)][1-us];
+                if(j>=5&&later.my_dart().st==D_HAND&&canAct(later.me()))
+                    success*=j==5?.75f:j==6?.22f:.08f;
+                else
+#endif
                 if(j>=5)success*=j==5?.90f:j==6?.61f:.30f;
                 s.y[k]=max(s.y[k],success);
                 z=next;

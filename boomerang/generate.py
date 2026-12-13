@@ -10,13 +10,14 @@ def main():
     ap.add_argument('--workers',default=5,type=int)
     ap.add_argument('--seed',default=92467,type=int)
     ap.add_argument('--output',default='build/self.gz',type=Path)
+    ap.add_argument('--competitive',action='store_true',help='Use a v4-compatible player with blocking and recovery enabled')
     args=ap.parse_args()
     if args.workers<1 or args.games<1:
         ap.error('Use at least one worker and one game')
     args.workers=min(args.workers,args.games)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     Path('build').mkdir(exist_ok=True)
-    subprocess.run(['g++','-std=c++17','-Ikit','-O3','-march=native',
+    subprocess.run(['g++','-std=c++17','-Ikit','-O3','-march=native',*(['-DJD_COMPETITIVE'] if args.competitive else []),
                     f'-DPLAYER_FILE="{args.player.resolve(strict=True)}"','generate.cpp','-o','build/generate'],check=True)
     def shard(i):
         cmd=['build/generate',str(i),str(args.workers),str(args.games),str(args.seed),*map(str,args.weights)]

@@ -52,6 +52,22 @@ int main(int argc,char** argv){
             p.tune[6]=.08f+.18f*unit();
             p.guard=unit()<.85f;
             p.useNav=unit()<.75f;
+#ifdef JD_COMPETITIVE
+            p.moveTemp=.2f+.58f*unit();
+            p.actTemp=.15f+.57f*unit();
+            p.shootBias=3.f*unit()-.75f;
+            p.dashBias=unit()*1.8f-1.1f;
+            p.meleeBias=unit()*1.5f-.75f;
+            p.tune[3]=unit()<.2f?4.f*unit():0;
+            p.tune[4]=unit()<.08f?0:1;
+            p.tune[5]=unit()<.1f?.4f:1;
+            p.tune[6]=0;
+            p.tune[12]=unit()<.25f?2:6;
+            p.tune[13]=unit()<.15f?1:2800+1400*unit();
+            p.tune[14]=unit()<.3f?0:320+unit()*170;
+            p.tune[15]=unit()<.1f?0:2;
+            p.guard=p.useNav=true;
+#endif
         }
         ostringstream content;
         while(!g.over){
